@@ -154,6 +154,8 @@ input[type="date"]::-webkit-date-and-time-value,input[type="time"]::-webkit-date
 .chip-p{padding:4px 12px;border-radius:12px;font-size:12px;background:rgba(163,113,247,.13);color:var(--accent-purple);display:inline-block}
 .entry-row{padding:13px;border-radius:12px;background:var(--bg-tertiary);margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
 .entry-row.clickable{cursor:pointer;transition:border-color .2s;border:1px solid transparent}.entry-row.clickable:hover{border-color:var(--accent)}
+/* Right rail (Call + price): an empty price slot that is alone in the rail takes no space, so it never wraps into a blank line on phones */
+.row-rail>.row-cost:only-child:empty{display:none}
 .grid-2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}.grid-3{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);gap:12px}.grid-auto{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}
 .auth-banner{padding:11px 20px;background:var(--bg-tertiary);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:13px}
 .auth-banner .user-info{display:flex;align-items:center;gap:10px}.auth-banner .user-avatar{width:28px;height:28px;border-radius:50%;border:2px solid var(--accent)}
@@ -302,7 +304,7 @@ input[type="date"]::-webkit-date-and-time-value,input[type="time"]::-webkit-date
 // ═══════════════════════════════════════════════
 // VERSION
 // ═══════════════════════════════════════════════
-const APP_VERSION = 'v0.94.0';
+const APP_VERSION = 'v0.94.1';
 // Google Analytics 4 measurement ID for PawPrints. Paste the dedicated property's
 // "G-XXXXXXXXXX" id here to turn analytics on; empty = analytics fully off. Tracking is
 // anonymous (anonymize_ip, no personal data) and is skipped entirely in demo mode.
@@ -5170,7 +5172,7 @@ function renderGroomTab(){
       + (nextAppt?'<div class="card stat-card"><div class="stat-value" style="color:var(--accent-2)">'+fmtDate(nextAppt.date)+'</div>'+relLine(nextAppt.date)+'<div class="stat-label">Next appointment</div></div>':'')
       + '<div class="card stat-card"><div class="stat-value" style="color:var(--success)">'+money(total)+'</div><div class="stat-label">Total spent</div></div></div>';
     html += dateSortBtn('toggleGroomSort', groomSortAsc);
-    html += '<div class="card">'+items.map(g=>'<div class="entry-row clickable" onclick="groomModal(\''+g.id+'\')"><div><div style="font-weight:600">'+(g.services&&g.services.length?esc(g.services.join(', ')):'Grooming')+'</div><div style="font-size:12px;color:var(--text-secondary)">'+fmtDate(g.date)+(g.time?' · '+fmtClock(g.time):'')+relSuffix(g.date)+(g.groomer?' · '+esc(g.groomer):'')+(g.lineItems&&g.lineItems.length?' · '+g.lineItems.length+' item'+(g.lineItems.length===1?'':'s'):'')+(g.payMethod?' · '+esc(g.payMethod)+(((g.payMethod==='Credit card'||g.payMethod==='Debit card')&&g.ccLast4)?' '+(g.ccBrand?esc(g.ccBrand)+' ':'')+'••'+esc(g.ccLast4):''):'')+(g.nextDueDate?' · next '+fmtDate(g.nextDueDate)+(relDaysStr(g.nextDueDate)?' ('+relDaysStr(g.nextDueDate)+')':''):'')+'</div></div>'+(g.phone?'<a class="btn btn-sm" href="tel:'+esc(g.phone)+'" onclick="event.stopPropagation()" title="Call '+esc(g.groomer||'the groomer')+'">📞 Call</a>':'')+(g.cost?'<div style="font-family:JetBrains Mono,monospace;color:var(--success)">'+money(g.cost)+'</div>':'')+'</div>').join('')+'</div>';
+    html += '<div class="card">'+items.map(g=>'<div class="entry-row clickable" onclick="groomModal(\''+g.id+'\')"><div style="flex:1 1 180px;min-width:0"><div style="font-weight:600">'+(g.services&&g.services.length?esc(g.services.join(', ')):'Grooming')+'</div><div style="font-size:12px;color:var(--text-secondary)">'+fmtDate(g.date)+(g.time?' · '+fmtClock(g.time):'')+relSuffix(g.date)+(g.groomer?' · '+esc(g.groomer):'')+(g.lineItems&&g.lineItems.length?' · '+g.lineItems.length+' item'+(g.lineItems.length===1?'':'s'):'')+(g.payMethod?' · '+esc(g.payMethod)+(((g.payMethod==='Credit card'||g.payMethod==='Debit card')&&g.ccLast4)?' '+(g.ccBrand?esc(g.ccBrand)+' ':'')+'••'+esc(g.ccLast4):''):'')+(g.nextDueDate?' · next '+fmtDate(g.nextDueDate)+(relDaysStr(g.nextDueDate)?' ('+relDaysStr(g.nextDueDate)+')':''):'')+'</div></div><div class="row-rail" style="display:flex;align-items:center;gap:12px;flex-shrink:0;margin-left:auto">'+(g.phone?'<a class="btn btn-sm" href="tel:'+esc(g.phone)+'" onclick="event.stopPropagation()" title="Call '+esc(g.groomer||'the groomer')+'">📞 Call</a>':'')+'<div class="row-cost" style="font-family:JetBrains Mono,monospace;color:var(--success);min-width:68px;text-align:right">'+(g.cost?money(g.cost):'')+'</div></div></div>').join('')+'</div>';
   } else html += '<div class="card empty"><div class="ico">'+svgIcon('groom',46)+'</div><p style="color:var(--text-secondary)">No grooming logged yet.</p></div>';
   return html;
 }

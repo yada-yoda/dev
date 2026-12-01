@@ -1,6 +1,6 @@
 # PawPrints
 
-**Current Version: v0.94.0**
+**Current Version: v0.94.1**
 
 Live: [dev.rizzo.cc/pawprints](https://dev.rizzo.cc/pawprints/)
 
@@ -109,6 +109,7 @@ covers both.
 
 ## Version History
 
+- **v0.94.1** — The Call button and price in the grooming list now line up in a tidy right-hand column instead of floating wherever the text ends, so every row's Call button sits in the same spot whether or not it has a price.
 - **v0.94.0** — **Still chasing the vanished entries.** A close audit of what happens when you log several things in a row turned up three real ways entries could miss the cloud or vanish, and all three are now closed. (1) When two or three entries were saved back to back, the first upload finishing could mark everything as "synced" even though the later entries hadn't gone up yet. If the phone then went to sleep, nothing would ever retry them, so the other devices never saw them. Now an upload only counts as complete if nothing new was added while it was on its way. (2) A helper viewing a shared dog could lose an entry logged a moment before the app refreshed from the cloud, because the refresh replaced everything on screen. The refresh now keeps those fresh entries so they still upload. (3) Entries the safety journal brings back when the app wakes up are now queued for upload too, not just shown on this device. Smaller fixes: the "logged" message only appears when something was actually saved, a duplicated entry gets its safety-journal copy, waking the app no longer switches which dog is selected, and the safety journal now holds the latest 120 entries instead of 50, roughly a week of busy logging. And because the iPhone home-screen app and a Safari tab each keep their own separate offline copy, opening PawPrints in a Safari tab when you normally use the home-screen app now shows a note pointing you back to the app. Safari can clear a tab's offline copy after about a week without use. You can hide the note for 14 days.
 
 - **v0.93.0** — An SOS button for when you can't look after your dog, like a hospital stay. In the Emergency card modal, "Email my emergency contacts" sends each Emergency Contact with an email the care-card link and an invite into the app, after you confirm right there in the modal. They're added to your Sharing list first (or upgraded to full access if they were view-only or their access had run out), so when they open the invite and sign in with that email, your dog is already there. The card is re-uploaded right before sending, so what they see is current. The invite link (`?share=`) also works for anyone you share with by hand, even if they aren't signed in yet. Contacts with no email are flagged so you know who won't get it.
