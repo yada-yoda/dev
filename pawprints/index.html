@@ -304,7 +304,7 @@ input[type="date"]::-webkit-date-and-time-value,input[type="time"]::-webkit-date
 // ═══════════════════════════════════════════════
 // VERSION
 // ═══════════════════════════════════════════════
-const APP_VERSION = 'v0.94.1';
+const APP_VERSION = 'v0.95.0';
 // Google Analytics 4 measurement ID for PawPrints. Paste the dedicated property's
 // "G-XXXXXXXXXX" id here to turn analytics on; empty = analytics fully off. Tracking is
 // anonymous (anonymize_ip, no personal data) and is skipped entirely in demo mode.
@@ -886,7 +886,7 @@ function initFirebase(){
         const ps = takePendingShare(user);
         if(ps){ sharedOwnerUid = ps; sharedOwnerName = ''; try { localStorage.setItem('pawprints_shared_uid', ps); } catch(e){} }
         try { const sc = localStorage.getItem('pawprints_shared_uid'); if(sc && sc !== user.uid){ sharedOwnerUid = sc; } } catch(e){}
-        ensureFirestore().then(() => loadFromFirestore()).then(() => { markStandaloneUse(); if(cloudDirty) saveToFirestore(); if(typeof syncReorderPrefs==='function') syncReorderPrefs(true); if(typeof syncRecapPrefs==='function') syncRecapPrefs(true); }).catch(e => console.warn('firestore load failed:', e)); checkGcalConnection();
+        ensureFirestore().then(() => loadFromFirestore()).then(() => { markStandaloneUse(); if(cloudDirty) saveToFirestore(); if(typeof syncReorderPrefs==='function') syncReorderPrefs(true); if(typeof syncRecapPrefs==='function') syncRecapPrefs(true); if(gcalAccessToken && data.settings.gcalSyncPending) syncToGoogleCalendar(); /* a pending flag pulled from another device */ }).catch(e => console.warn('firestore load failed:', e)); checkGcalConnection();
       }
       else {
         gcalAccessToken = null; gcalPersistent = false; sharedOwnerUid = null; sharedOwnerName = ''; sharedAccess = ''; sharedLoadedUid = null;
@@ -911,6 +911,7 @@ function signIn(withCalendar, after){
     if(withCalendar && r.credential && r.credential.accessToken){ gcalAccessToken = r.credential.accessToken; }
     showToast('✅ Signed in'+(withCalendar?' — Calendar connected for this session':''));
     render();
+    if(withCalendar && gcalAccessToken && data.settings.gcalSyncPending) syncToGoogleCalendar(); // catch up edits saved while disconnected
     if(typeof after === 'function') after();
   }).catch(e => showToast('⚠️ Sign-in failed: ' + e.message));
 }
@@ -1482,7 +1483,7 @@ function saveRecord(id){
   else data.records.unshift({ id:genId(), petId:data.activePetId, ...f });
   logChange(id?'edited':'added','record', [f.type, f.name].filter(Boolean).join(' · '));
   closeModal(); save(); showToast('📋 Saved');
-  if(gcalAccessToken) syncToGoogleCalendar();
+  gcalPushOrQueue();
 }
 
 function deleteRecord(id){ if(denyManage()) return; const r=data.records.find(x=>x.id===id); if(r) trashRecord('records', r, [r.type,r.name].filter(Boolean).join(' · ')); data.records=data.records.filter(x=>x.id!==id); markDeleted(id); if(r) logChange('deleted','record',[r.type,r.name].filter(Boolean).join(' · ')); closeModal(); save(); showToast('🗑️ Deleted'); }
@@ -1931,7 +1932,7 @@ async function exportXLSX(){
     data.logs.filter(l=>l.dateTime).sort((a,b)=>new Date(b.dateTime)-new Date(a.dateTime)).map(l => [nm(l.petId), ({feed:'Feeding',water:'Water',potty:'Potty',walk:'Walk',weight:'Weight',med:'Medication',measure:'Measurements'})[l.type]||l.type, fmtDateTime(l.dateTime), (logSummary(l)||'').replace(/<[^>]+>/g,''), clean(l.notes)]));
   add('Vet Visits', ['Dog','Date','Time','Reason','Vet','Clinic','Address','Weight','Cost','Line items','Paid by','Payment','Card','Follow-up','Notes'], data.vetVisits.map(v => [nm(v.petId),v.date,(v.time?fmtClock(v.time):''),v.reason,v.vet,v.clinic,fullAddr(v),v.weight,v.cost,((v.lineItems||[]).map(lineItemStr).join('; ')),v.paidBy,v.payMethod,(((v.payMethod==='Credit card'||v.payMethod==='Debit card')&&v.ccLast4)?((v.ccBrand?v.ccBrand+' ':'')+'••'+v.ccLast4):''),(v.followUpDate?fmtDate(v.followUpDate)+(v.followUpTime?' '+fmtClock(v.followUpTime):''):''),v.notes].map(clean)));
   add('Grooming', ['Dog','Date','Time','Services','Groomer','Phone','Address','Cost','Line items','Paid by','Payment','Card','Next due','Notes'], data.grooming.map(g => [nm(g.petId),g.date,(g.time?fmtClock(g.time):''),(g.services||[]).join(', '),g.groomer,(g.phone||''),fullAddr(g),g.cost,((g.lineItems||[]).map(lineItemStr).join('; ')),g.paidBy,g.payMethod,(((g.payMethod==='Credit card'||g.payMethod==='Debit card')&&g.ccLast4)?((g.ccBrand?g.ccBrand+' ':'')+'••'+g.ccLast4):''),g.nextDueDate,g.notes].map(clean)));
-  add('Meds', ['Dog','Name','Type','Dose','Given by','Every (days)','Last given','Time','Next due','Record #','Notes'], data.meds.map(m => [nm(m.petId),m.name,m.kind,(m.dose||''),(m.givenBy||''),m.intervalDays,m.lastGiven,(m.time?fmtClock(m.time):''),medNextDue(m),(m.recordNo||''),m.notes].map(clean)));
+  add('Meds', ['Dog','Name','Type','Dose','Given by','Every (days)','Last given','Time','Next due','Record #','Notes'], data.meds.map(m => [nm(m.petId),m.name,m.kind,(m.dose||''),(m.givenBy||''),(num(m.intervalDays)>0?m.intervalDays:(medAsNeeded(m)?'As needed':'')),m.lastGiven,(m.time?fmtClock(m.time):''),(medAsNeeded(m)?'As needed':medNextDue(m)),(m.recordNo||''),m.notes].map(clean)));
   add('Records', ['Dog','Type','Vaccine type','Tested for','Result','Name','Record #','Date','Time','Vet','Clinic','Address','Phone','Cost','Next due','Notes'], data.records.map(r => [nm(r.petId),r.type,(r.vaccineType||''),(r.testedFor||''),(r.result||''),r.name,(r.recordNo||''),r.date,(r.time?fmtClock(r.time):''),(r.vet||''),(r.clinic||r.provider||''),fullAddr(r),(r.phone||''),r.cost,r.nextDue,r.notes].map(clean)));
   add('Illnesses', ['Dog','Started','Recovered','Symptoms','Severity','Diagnosis','Treatment','Notes'], data.illnesses.map(e => [nm(e.petId),e.start,e.recovery,(e.symptoms||[]).join(', '),e.severity,e.diagnosis,e.treatment,e.notes].map(clean)));
   add('Supplies', ['Dog','Category','Brand','Manufacturer','Model/part #','Item','Qty','Unit','Size','Cost','Purchased','Store','Paid by','Payment','Card','Started','Finished','Status','Days','UPC','Reorder URL','ASIN','Running low','Notes'], data.inventory.map(i => [nm(i.petId),i.category,i.brand,(i.maker||''),(i.model||''),i.name,i.qty,i.unit,[i.size,i.clothingSize].filter(Boolean).join(' · '),i.cost,i.purchaseDate,i.store,(i.paidBy||''),(i.payMethod||''),(((i.payMethod==='Credit card'||i.payMethod==='Debit card')&&i.ccLast4)?((i.ccBrand?i.ccBrand+' ':'')+'••'+i.ccLast4):''),i.startDate,i.endDate,invStatus(i),(i.startDate?(i.endDate?daysBetween(i.startDate,i.endDate):daysBetween(i.startDate,todayISO())):''),i.upc,(i.reorderUrl||''),(i.asin||''),i.runningLow?'Yes':'',i.notes].map(clean)));
@@ -2011,7 +2012,7 @@ async function exportPDF(onlyPetId){
     if(grm.length){ y = heading('Grooming', y); y = table(['Date','Services','Groomer','Cost','Paid','Next due'], grm.map(g=>[fmtDate(g.date), (g.services||[]).join(', ')||dash, g.groomer||dash, g.cost?money(g.cost):dash, payStr(g)||dash, g.nextDueDate?fmtDate(g.nextDueDate):dash]), y); }
 
     const meds = recordsFor('meds', p.id);
-    if(meds.length){ y = heading('Medications & preventatives', y); y = table(['Name','Type','Last given','Every','Next due'], meds.map(m=>[m.name||dash, m.kind||dash, m.lastGiven?fmtDate(m.lastGiven):dash, m.intervalDays?(m.intervalDays+'d'):dash, medNextDue(m)?fmtDate(medNextDue(m)):dash]), y); }
+    if(meds.length){ y = heading('Medications & preventatives', y); y = table(['Name','Type','Last given','Every','Next due'], meds.map(m=>[m.name||dash, m.kind||dash, m.lastGiven?fmtDate(m.lastGiven):dash, num(m.intervalDays)>0?(parseInt(m.intervalDays,10)+'d'):(medAsNeeded(m)?'As needed':dash), medNextDue(m)?fmtDate(medNextDue(m)):(medAsNeeded(m)?'As needed':dash)]), y); }
 
     const ill = recordsFor('illnesses', p.id).slice().sort((a,b)=>(b.start||'').localeCompare(a.start||''));
     if(ill.length){ y = heading('Illness history', y); y = table(['Started','Recovered','Symptoms','Severity','Diagnosis','Notes'], ill.map(e=>[fmtDate(e.start), e.recovery?fmtDate(e.recovery):'ongoing', (e.symptoms||[]).join(', ')||dash, e.severity||dash, e.diagnosis||dash, e.notes||'']), y); }
@@ -2964,7 +2965,7 @@ function saveVet(id){
   }
   logChange(id?'edited':'added','vet visit', (f.reason||'visit')+' · '+fmtDate(f.date));
   closeModal(); save(); showToast('🏥 Vet visit saved');
-  if(gcalAccessToken) syncToGoogleCalendar();
+  gcalPushOrQueue();
 }
 // ── Generic itemized line-items + payment (shared by vet & grooming; px = 'gr' etc.) ──
 function lineAddRow(px, desc, qty, amount, med){
@@ -3073,22 +3074,24 @@ function saveGroom(id){
   else data.grooming.unshift({ id:genId(), petId:data.activePetId, ...f });
   logChange(id?'edited':'added','grooming', [services.join(', '), fmtDate(f.date)].filter(Boolean).join(' · '));
   closeModal(); save(); showToast('✂️ Grooming saved');
-  if(gcalAccessToken) syncToGoogleCalendar();
+  gcalPushOrQueue();
 }
 function medModal(id){
   const m = id ? data.meds.find(x=>x.id===id) : null;
   if(!m) draftInit('med');
+  const asNeeded = !!(m && medAsNeeded(m));
   const sel = (arr,v)=>arr.map(o=>'<option value="'+esc(o)+'"'+(v===o?' selected':'')+'>'+esc(o)+'</option>').join('');
   const byOpts = ['You', ...vetSuggestions().vets].map(x=>'<option value="'+esc(x)+'"></option>').join('');
   openModal('<h3>💊 '+(m?'Edit med':'Med / Preventative')+'</h3>'
     +'<label class="label">Name</label><input class="input" id="md-name" value="'+(m?esc(m.name||''):'')+'" placeholder="Heartgard, NexGard, Rabies…">'
     +'<div class="grid-2"><div><label class="label">Type</label><select class="select" id="md-kind">'+sel(MED_KINDS, m?m.kind:'Heartworm')+'</select></div>'
     +'<div><label class="label">Dose <span style="font-weight:400;color:var(--text-secondary)">(optional)</span></label><input class="input" id="md-dose" value="'+(m?esc(m.dose||''):'')+'" placeholder="1 tablet · 0.5 mL · 68 mg"></div></div>'
-    +'<div class="grid-2"><div><label class="label">Repeat every (days)'+tip('How often it recurs — the next-due date is figured from Last given + this many days.')+'</label><input class="input" type="number" id="md-interval" value="'+(m?esc(m.intervalDays||''):'30')+'" placeholder="30"></div>'
+    +'<label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:4px 0 10px;cursor:pointer"><input type="checkbox" id="md-asneeded" onchange="medAsNeededToggle()"'+(asNeeded?' checked':'')+'> As needed — no repeat schedule'+tip('For meds given only when needed (like a calming pill before grooming). No due date or reminders — you still log each dose with "Gave it" and keep the full history.')+'</label>'
+    +'<div class="grid-2"><div id="md-interval-wrap"'+(asNeeded?' style="display:none"':'')+'><label class="label">Repeat every (days)'+tip('How often it recurs — the next-due date is figured from Last given + this many days.')+'</label><input class="input" type="number" min="1" id="md-interval" value="'+(m?(asNeeded?'':esc(m.intervalDays||'')):'30')+'" placeholder="30"></div>'
     +'<div><label class="label">Given by'+tip('Who administered it — you, or a vet/clinic. Pick a saved vet or type a name.')+'</label><input class="input" id="md-by" list="md-by-list" autocomplete="off" value="'+(m?esc(m.givenBy||''):'You')+'" placeholder="You / Dr. Lee"><datalist id="md-by-list">'+byOpts+'</datalist></div></div>'
     +'<div class="grid-2"><div><label class="label">Last given'+tip('Changing this date only moves the reminder schedule — it does not add a dose to the history. Use the Gave it button on the med\'s row to log a dose.')+'</label><input class="input" type="date" id="md-last" value="'+(m?esc(m.lastGiven||''):todayISO())+'"></div>'
     +'<div><label class="label">Time <span style="font-weight:400;color:var(--text-secondary)">(optional)</span></label><input class="input" type="time" id="md-time" value="'+(m?esc(m.time||''):'')+'"></div></div>'
-    +'<div class="grid-2"><div><label class="label">Next due <span style="font-weight:400;color:var(--text-secondary)">(auto if blank)</span></label><input class="input" type="date" id="md-next" value="'+(m?esc(m.nextDue||''):'')+'"></div>'
+    +'<div class="grid-2"><div id="md-next-wrap"'+(asNeeded?' style="display:none"':'')+'><label class="label">Next due <span style="font-weight:400;color:var(--text-secondary)">(auto if blank)</span></label><input class="input" type="date" id="md-next" value="'+(m?esc(m.nextDue||''):'')+'"></div>'
     +'<div><label class="label">Record #'+tip('If a vet gave this dose, note their record/invoice number. For a full vet-visit medical entry, the Records tab is the better home — see the note below.')+'</label><input class="input" id="md-recordno" value="'+(m?esc(m.recordNo||''):'')+'" placeholder="optional, if vet-given"></div></div>'
     +'<label class="label">Notes</label><input class="input" id="md-notes" value="'+(m?esc(m.notes||''):'')+'">'
     +'<p style="font-size:11px;color:var(--text-secondary);margin:2px 0 12px">Use this for anything on a repeating schedule (heartworm, flea &amp; tick, supplements). A one-time vet-given treatment or vaccine fits better under <strong>Care → Records</strong>.</p>'
@@ -3096,9 +3099,17 @@ function medModal(id){
     +(m?'<button class="btn btn-danger" onclick="deleteMed(\''+m.id+'\')">Delete</button>':'')
     +'<button class="btn" onclick="closeModal()">Cancel</button></div>', {wide:true});
 }
+// A med with no positive repeat interval and no hand-set next-due date is "as needed": it never has a due
+// date, so no Today reminder, no calendar event and no Google Calendar push. A legacy med with a blank
+// interval but a typed Next due keeps that date, so old one-off schedules don't silently vanish.
+function medAsNeeded(m){ return !!m && !(num(m.intervalDays) > 0) && !m.nextDue; }
+function medAsNeededToggle(){
+  const cb = document.getElementById('md-asneeded'); if(!cb) return;
+  ['md-interval-wrap','md-next-wrap'].forEach(id => { const w = document.getElementById(id); if(w) w.style.display = cb.checked ? 'none' : ''; });
+}
 function medNextDue(m){
   if(m.nextDue) return m.nextDue;
-  if(m.lastGiven && num(m.intervalDays)){ const d = new Date(dateSafe(m.lastGiven)); d.setDate(d.getDate()+parseInt(m.intervalDays)); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; }
+  if(m.lastGiven && num(m.intervalDays) > 0){ const d = new Date(dateSafe(m.lastGiven)); d.setDate(d.getDate()+parseInt(m.intervalDays)); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; }
   return '';
 }
 function saveMed(id){
@@ -3107,11 +3118,13 @@ function saveMed(id){
   if(!activePet()){ promptAddDog(); return; }
   const f = { name:fv('md-name'), kind:fv('md-kind'), dose:fv('md-dose'), givenBy:fv('md-by'), intervalDays:fv('md-interval'), lastGiven:fv('md-last'), time:fv('md-time'), nextDue:fv('md-next'), recordNo:fv('md-recordno'), notes:fv('md-notes') };
   if(!f.name){ showToast('⚠️ Enter a name'); return; }
+  const asNeededCb = document.getElementById('md-asneeded');
+  if(asNeededCb && asNeededCb.checked){ f.intervalDays = 0; f.nextDue = ''; }
   if(id) data.meds = data.meds.map(m => m.id===id ? {...m, ...f} : m);
   else data.meds.unshift({ id:genId(), petId:data.activePetId, ...f, doseLogSeeded:true }); // new meds start their history at the first "Gave it"
   logChange(id?'edited':'added','medication', [f.name, f.kind].filter(Boolean).join(' · '));
   closeModal(); save(); showToast('💊 Saved');
-  if(gcalAccessToken) syncToGoogleCalendar();
+  gcalPushOrQueue();
 }
 function giveMedNow(id){
   if(denyLog()) return; // logging a dose is caretaker-level, like other activity entries
@@ -3392,6 +3405,18 @@ function emergencyState(pid){ const s = data.settings && data.settings[emergency
 // under THEIR uid, out of the owner's reach to turn off. So a shared view never gets the feature.
 function denyEmergencyShared(){ if(!sharedOwnerUid) return false; showToast('🔒 Only the dog’s owner can manage the emergency card'); return true; }
 function invFullName(i){ return ((i.brand?i.brand+' ':'')+(i.name||'')).trim(); }
+// Display label for a supply: brand + name, except when a pasted product title already starts with
+// the brand ("Milk-Bone" + "Milk-Bone Soft & Chewy...") — then just the name, so it isn't doubled.
+// Display only: invNormName stays brand+name so depletion matching keys don't change.
+function invDisplayName(i){
+  if(!i) return '';
+  const brand = String(i.brand||'').trim(), name = String(i.name||'').trim();
+  if(!brand) return name;
+  if(!name) return brand;
+  // Whole-word prefix only: brand "Milk" must not swallow a name like "Milkshake treats".
+  const starts = name.toLowerCase().indexOf(brand.toLowerCase()) === 0 && !/[a-z0-9]/i.test(name.charAt(brand.length));
+  return starts ? name : brand+' '+name;
+}
 // Feeding lines worked out from the logs + routine, so the owner never has to type them.
 function emergencyFeeding(){
   const feeds = petLogs('feed').filter(l=>l.dateTime).sort((a,b)=>new Date(b.dateTime)-new Date(a.dateTime));
@@ -3463,7 +3488,7 @@ function buildEmergencyCard(){
     },
     feeding: emergencyFeeding(),
     meds: petArr('meds').filter(m=>m.name).map(m => {
-      const parts = [m.dose||'', num(m.intervalDays)?'every '+parseInt(m.intervalDays,10)+'d':'', m.lastGiven?'last given '+fmtDate(m.lastGiven):''].filter(Boolean);
+      const parts = [m.dose||'', num(m.intervalDays)>0?'every '+parseInt(m.intervalDays,10)+'d':(medAsNeeded(m)?'as needed':''), m.lastGiven?'last given '+fmtDate(m.lastGiven):''].filter(Boolean);
       return m.name+(m.kind?' ('+m.kind+')':'')+(parts.length?' — '+parts.join(', '):'');
     }),
     medical: { notes: p.notes||'', ongoing: '' },
@@ -3744,7 +3769,18 @@ async function refreshGcalToken(){
 async function checkGcalConnection(){
   if(!currentUser) return;
   const got = await refreshGcalToken();
-  if(got){ if(currentView==='calendar' && (data.settings.gcalCalendarId || gcalChoosing)) loadCalendarList(); render(); queueActivitySync(); }
+  if(got){
+    if(currentView==='calendar' && (data.settings.gcalCalendarId || gcalChoosing)) loadCalendarList(); render(); queueActivitySync();
+    // Edits saved while disconnected never reached Google. The appointment sync PATCHes every event
+    // (no skip for unchanged ones), so only run it when something is actually waiting.
+    if(data.settings.gcalSyncPending) syncToGoogleCalendar();
+  }
+}
+// Called after every save that changes a dated item. With a live token it pushes now; without one it
+// remembers (in settings, so it survives reloads) that Google is behind, and the next reconnect catches up.
+function gcalPushOrQueue(){
+  if(gcalAccessToken){ syncToGoogleCalendar(); return; }
+  if(!data.settings.gcalSyncPending){ data.settings.gcalSyncPending = true; save(false); }
 }
 function gcalConnected(){ return !!gcalAccessToken; }
 function connectGoogleCalendar(){
@@ -3834,11 +3870,23 @@ async function renameCalendar(){
   } catch(err){ if(err.message==='auth-expired'){ showToast('⚠️ Reconnect Google Calendar'); render(); } else showToast('⚠️ Rename failed'); }
 }
 function setTargetCalendar(id){ data.settings.gcalCalendarId = id; gcalChoosing = false; save(); syncToGoogleCalendar(); }
+// One appointment sync at a time: two overlapping runs would both POST events that have no id yet and
+// leave duplicates in Google. A request that arrives mid-run is folded into one follow-up run.
+let _gcalSyncBusy = false, _gcalSyncAgain = false;
 async function syncToGoogleCalendar(){
   if(!gcalAccessToken){ connectGoogleCalendar(); return; }
+  if(_gcalSyncBusy){ _gcalSyncAgain = true; return; }
+  _gcalSyncBusy = true;
+  try { await syncToGoogleCalendarRun(); }
+  finally {
+    _gcalSyncBusy = false;
+    if(_gcalSyncAgain){ _gcalSyncAgain = false; if(gcalAccessToken) syncToGoogleCalendar(); }
+  }
+}
+async function syncToGoogleCalendarRun(){
   const calId = data.settings.gcalCalendarId || 'primary';
   const events = calendarEvents().filter(e => !e.local); // journal entries stay in-app only
-  if(!events.length){ showToast('No dated events to sync yet'); return; }
+  if(!events.length){ if(data.settings.gcalSyncPending){ data.settings.gcalSyncPending = false; save(false); } showToast('No dated events to sync yet'); return; }
   showToast('⏳ Syncing to Google Calendar…');
   let ok = 0, fail = 0;
   data.gcalEvents = data.gcalEvents || {};
@@ -3861,9 +3909,11 @@ async function syncToGoogleCalendar(){
       if(existing){ r = await gcalFetch('https://www.googleapis.com/calendar/v3/calendars/'+encodeURIComponent(calId)+'/events/'+encodeURIComponent(existing), { method:'PATCH', body:JSON.stringify(body) }); if(r.status===404){ r = null; } }
       if(!existing || (existing && !r)){ r = await gcalFetch('https://www.googleapis.com/calendar/v3/calendars/'+encodeURIComponent(calId)+'/events', { method:'POST', body:JSON.stringify(body) }); }
       if(r && r.ok){ const j = await r.json(); data.gcalEvents[e.key] = j.id; ok++; } else fail++;
-    } catch(err){ if(err.message==='auth-expired'){ showToast('⚠️ Session expired — reconnect Google Calendar'); render(); return; } fail++; }
+    } catch(err){ if(err.message==='auth-expired'){ data.settings.gcalSyncPending = true; save(false); showToast('⚠️ Session expired — reconnect Google Calendar'); render(); return; } fail++; }
     await new Promise(r=>setTimeout(r,150));
   }
+  // Only a clean run clears the pending flag; any failed event keeps it so the next reconnect retries.
+  data.settings.gcalSyncPending = fail > 0;
   save();
   showToast('✅ Synced '+ok+' event'+(ok===1?'':'s')+' to Google Calendar'+(fail?' ('+fail+' failed)':''));
 }
@@ -3987,7 +4037,7 @@ function saveEvent(id){
   else { eid = genId(); data.customEvents.unshift({ id:eid, petId:data.activePetId, ...f }); }
   logChange(id?'edited':'added','reminder', title+' · '+fmtDate(f.date));
   closeModal(); save(); showToast('📌 Reminder saved');
-  if(gcalAccessToken) syncToGoogleCalendar(); // push it (and anything else pending) to Google Calendar
+  gcalPushOrQueue(); // push it (and anything else pending) to Google Calendar
 }
 function deleteEvent(id){
   if(denyManage()) return;
@@ -4028,7 +4078,7 @@ function getReminders(){
     if(g.nextDueDate){ const u = untilStr(g.nextDueDate); if(u && u.days <= 14) out.push({ icon:'✂️', text:'Grooming '+(u.past?'overdue ('+u.text+')':'due '+u.text), over:u.past, sort:u.days }); }
   });
   petArr('records').forEach(r => { if(r.nextDue){ const u = untilStr(r.nextDue); if(u && u.days <= 30) out.push({ icon:'📋', text:(r.name||r.type||'Record')+' '+(u.past?'due again ('+u.text+')':'due again '+u.text), over:u.past, sort:u.days }); } });
-  petArr('inventory').filter(i=>i.runningLow).forEach(i => out.push({ icon:'🛒', text:'Restock '+(i.brand?i.brand+' ':'')+i.name, over:false, sort:99 }));
+  petArr('inventory').filter(i=>i.runningLow).forEach(i => out.push({ icon:'🛒', text:'Restock '+invDisplayName(i), over:false, sort:99 }));
   // Fresh-water reminder — nag when the bowl hasn't been refilled within the chosen window.
   const wMode = (data.settings && data.settings.waterReminderMode) || 'overall';
   if(wMode !== 'off'){
@@ -4617,7 +4667,7 @@ function runSearch(){
   petArr('illnesses').forEach(e => { if(hit(e.diagnosis, (e.symptoms||[]).join(' '), e.treatment, e.notes)) care.push(row('illness', e.diagnosis||(e.symptoms||[]).slice(0,3).join(', ')||'Illness', fmtDate(e.start), "illnessModal('"+e.id+"')")); });
   add('Care', care);
   add('Supplies', petArr('inventory').filter(i => hit(i.name, i.brand, i.maker, i.model, i.category, i.clothingSize, i.store, i.upc, i.asin, i.notes))
-    .map(i => row('supplies', ((i.brand?i.brand+' ':'')+(i.name||'')).trim(), [i.category, i.purchaseDate?fmtDate(i.purchaseDate):''].filter(Boolean).join(' · '), "invModal('"+i.id+"')")));
+    .map(i => row('supplies', invDisplayName(i), [i.category, i.purchaseDate?fmtDate(i.purchaseDate):''].filter(Boolean).join(' · '), "invModal('"+i.id+"')")));
   add('Journal', petArr('journal').filter(n => hit(n.title, n.text))
     .map(n => row('log', (JOURNAL_KINDS[journalKind(n)].e+' '+(n.title||String(n.text||'').split('\n')[0].slice(0,50))), n.dateTime?fmtDate(n.dateTime):'', "noteModal('"+n.id+"')")));
   add('Contacts', (data.contacts||[]).filter(c => hit(c.name, c.org, c.role, c.phone, c.email, c.notes))
@@ -4949,6 +4999,7 @@ function renderCalendar(){
   let html = '<h2 style="font-size:20px;font-weight:700;margin-bottom:16px">Calendar</h2>'+draftStrip('calendar');
   // Google Calendar control card
   html += '<div class="card"><h3 class="section-title">'+svgIcon('calendar',18)+' Google Calendar</h3>';
+  if(data.settings.gcalSyncPending && !gcalAccessToken) html += '<p style="font-size:12px;color:var(--text-secondary);margin:0 0 10px">Changes made while disconnected haven’t reached Google Calendar yet — they’ll sync when it reconnects.</p>';
   if(!currentUser){
     html += '<p style="color:var(--text-secondary);font-size:14px;margin-bottom:12px">Sign in with Google to push vet, grooming and med dates straight to your calendar.</p>'
       + '<button class="btn btn-outline" onclick="connectGoogleCalendar()">Sign in &amp; connect Google Calendar</button>';
@@ -5110,7 +5161,7 @@ function vetPrepModal(){
   S.push({ t:'Unusual stools', rows: stools.length ? [stools.length+' non-normal: '+Object.keys(byType).map(k=>k+' ×'+byType[k]).join(', '), 'Most recent: '+fmtDate(stools.sort((a,b)=>new Date(b.dateTime)-new Date(a.dateTime))[0].dateTime)] : ['All normal'] });
   // Meds & preventatives
   const meds = petArr('meds');
-  S.push({ t:'Meds & preventatives', rows: meds.length ? meds.map(m=>{ const nd = medNextDue(m); const late = nd && nd < today; return m.name+(m.kind?' ('+m.kind+')':'')+(m.lastGiven?' — last '+fmtDate(m.lastGiven):'')+(nd?' — next '+fmtDate(nd)+(late?'  [OVERDUE]':''):''); }) : ['None tracked'] });
+  S.push({ t:'Meds & preventatives', rows: meds.length ? meds.map(m=>{ const nd = medNextDue(m); const late = nd && nd < today; return m.name+(m.kind?' ('+m.kind+')':'')+(m.lastGiven?' — last '+fmtDate(m.lastGiven):'')+(nd?' — next '+fmtDate(nd)+(late?'  [OVERDUE]':''):(medAsNeeded(m)?' — as needed':'')); }) : ['None tracked'] });
   // Food
   const foods = petArr('inventory').filter(i=>i.category==='Food');
   const cur = foods.filter(i=>invStatus(i)==='In use').map(i=>((i.brand?i.brand+' ':'')+i.name).trim());
@@ -5190,10 +5241,10 @@ function renderMedsTab(){
   if(meds.length){
     html += '<div class="card">'+meds.slice().sort((a,b)=>{const x=untilStr(medNextDue(a)),y=untilStr(medNextDue(b));return (x?x.days:999)-(y?y.days:999);}).map(m=>{
       const nd = medNextDue(m), u = nd?untilStr(nd):null;
-      const status = u ? (u.past?'<span style="color:var(--danger);font-weight:600">overdue '+u.text+'</span>':'<span style="color:'+(u.days<=7?'var(--warning)':'var(--success)')+'">due '+u.text+'</span>') : '<span style="color:var(--text-secondary)">no schedule</span>';
+      const status = u ? (u.past?'<span style="color:var(--danger);font-weight:600">overdue '+u.text+'</span>':'<span style="color:'+(u.days<=7?'var(--warning)':'var(--success)')+'">due '+u.text+'</span>') : '<span style="color:var(--text-secondary)">'+(medAsNeeded(m)?'As needed':'no schedule')+'</span>';
       const doseChip = m.dose ? ' <span class="chip-2" style="font-size:10px">'+esc(m.dose)+'</span>' : '';
       const lastStr = m.lastGiven ? 'Last: '+fmtDate(m.lastGiven)+(m.time?' '+fmtClock(m.time):'')+relSuffix(m.lastGiven)+(m.givenBy?' by '+esc(m.givenBy):'') : '';
-      const subParts = [lastStr, m.intervalDays?'every '+esc(m.intervalDays)+'d':'', nd?'Next: '+fmtDate(nd):'', m.recordNo?'#'+esc(m.recordNo):''].filter(Boolean).join(' · ');
+      const subParts = [lastStr, num(m.intervalDays)>0?'every '+parseInt(m.intervalDays,10)+'d':'', nd?'Next: '+fmtDate(nd):'', m.recordNo?'#'+esc(m.recordNo):''].filter(Boolean).join(' · ');
       const doses = medDoseLogs(m.id), histOpen = medHistOpen.has(m.id);
       const hist = doses.length ? '<button type="button" class="btn btn-sm" id="medhist-btn-'+m.id+'" aria-expanded="'+histOpen+'" aria-controls="medhist-'+m.id+'" style="margin-top:6px;font-size:12px" onclick="toggleMedHist(\''+m.id+'\')">History ('+doses.length+')</button>'
         + '<div id="medhist-'+m.id+'" style="'+(histOpen?'':'display:none;')+'margin-top:6px;font-size:12px;color:var(--text-secondary);line-height:1.6">'
@@ -5235,7 +5286,7 @@ function reorderItemsForEmail(){
   // so the worker stays a dumb renderer: how long it's been in use so far,
   // its cost, where it was bought, and the purchase date. Blanks are dropped.
   return (data.inventory||[]).filter(i => i && i.runningLow).map(i => ({
-    name: ((i.brand?i.brand+' ':'')+(i.name||'')).trim(),
+    name: invDisplayName(i),
     url: safeUrl(i.reorderUrl) || amazonUrl(i) || '',
     duration: invDurationText(i) || '',
     purchased: i.purchaseDate ? fmtDate(i.purchaseDate) : '',
@@ -5337,25 +5388,37 @@ function recapDataForEmail(){
       spend: b.spend > 0 ? { total:money(b.spend), top } : null,
     };
   });
-  // Supplies: a CURRENT snapshot (not month-bound) of everything not finished or one-time.
-  const supplies = (data.inventory||[])
-    .filter(i => i && invStatus(i) !== 'Finished' && invStatus(i) !== 'One-time' && ((i.brand?i.brand+' ':'')+(i.name||'')).trim())
+  const { supplies, moreOnHand } = recapSuppliesForEmail(data.inventory);
+  return { monthKey, monthLabel, generatedAt:Date.now(), pets, supplies, suppliesMoreOnHand:moreOnHand };
+}
+// Supplies for the recap: a CURRENT snapshot (not month-bound). Only what matters to a reader on a
+// phone: items in use plus anything marked running low, at most 12 (in use, then low, then newest).
+// Unopened stock that isn't low is just counted, so a big pantry doesn't turn into a long list.
+const RECAP_SUPPLY_MAX = 12, RECAP_SUPPLY_NAME_MAX = 80;
+function recapSuppliesForEmail(inventory){
+  const live = (inventory||[]).filter(i => i && invStatus(i) !== 'Finished' && invStatus(i) !== 'One-time' && invDisplayName(i));
+  const picked = live
+    .filter(i => invStatus(i) === 'In use' || i.runningLow)
     .sort((a,b) => {
       const ua = invStatus(a)==='In use' ? 1 : 0, ub = invStatus(b)==='In use' ? 1 : 0; if(ua !== ub) return ub - ua;
       const la = a.runningLow ? 1 : 0, lb = b.runningLow ? 1 : 0; if(la !== lb) return lb - la;
       return String(b.purchaseDate||'').localeCompare(String(a.purchaseDate||''));
     })
-    .slice(0, 20)
-    .map(i => {
-      const status = invStatus(i);
-      let depletion = '';
-      if(status === 'In use'){
-        const est = invDepletionEstimate(i);
-        depletion = !est ? 'no estimate yet' : (est.overdue ? 'any day now' : 'around '+fmtDate(est.date));
-      }
-      return { name:((i.brand?i.brand+' ':'')+(i.name||'')).trim(), status, low:!!i.runningLow, started:i.startDate ? fmtDate(i.startDate) : '', depletion };
-    });
-  return { monthKey, monthLabel, generatedAt:Date.now(), pets, supplies };
+    .slice(0, RECAP_SUPPLY_MAX);
+  const pickedSet = new Set(picked);
+  const moreOnHand = live.filter(i => !pickedSet.has(i) && invStatus(i) === 'Inventory').length;
+  const supplies = picked.map(i => {
+    const status = invStatus(i);
+    let depletion = '';
+    if(status === 'In use'){
+      const est = invDepletionEstimate(i);
+      depletion = !est ? 'no estimate yet' : (est.overdue ? 'any day now' : 'around '+fmtDate(est.date));
+    }
+    let name = invDisplayName(i);
+    if(name.length > RECAP_SUPPLY_NAME_MAX) name = name.slice(0, RECAP_SUPPLY_NAME_MAX).trimEnd()+'…';
+    return { name, status, low:!!i.runningLow, started:i.startDate ? fmtDate(i.startDate) : '', depletion };
+  });
+  return { supplies, moreOnHand };
 }
 async function syncRecapPrefs(force){
   try {
@@ -5419,7 +5482,7 @@ function renderSupplies(){
   html += '<div class="stats-grid"><div class="card stat-card"><div class="stat-value" style="color:var(--accent)">'+all.length+'</div><div class="stat-label">Items tracked</div></div>'
     + '<div class="card stat-card"><div class="stat-value" style="color:var(--success)">'+money(ytd)+'</div><div class="stat-label">Spent this year</div></div>'
     + '<div class="card stat-card"><div class="stat-value" style="color:'+(low.length?'var(--warning)':'var(--text-secondary)')+'">'+low.length+'</div><div class="stat-label">Running low</div></div></div>';
-  if(low.length) html += '<div class="card"><h3 class="section-title">'+svgIcon('restock',18)+' Restock list</h3>'+low.map(i=>'<div class="reminder due"><span style="display:inline-flex">'+svgIcon('supplies',18)+'</span><span style="flex:1;min-width:0">'+esc((i.brand?i.brand+' ':'')+i.name)+'</span>'+reorderLink(i)+'<button class="btn btn-sm" onclick="toggleLow(\''+i.id+'\')">Got it</button></div>').join('')+'</div>';
+  if(low.length) html += '<div class="card"><h3 class="section-title">'+svgIcon('restock',18)+' Restock list</h3>'+low.map(i=>'<div class="reminder due"><span style="display:inline-flex">'+svgIcon('supplies',18)+'</span><span style="flex:1;min-width:0">'+esc(invDisplayName(i))+'</span>'+reorderLink(i)+'<button class="btn btn-sm" onclick="toggleLow(\''+i.id+'\')">Got it</button></div>').join('')+'</div>';
   // Filter tabs: all built-in + custom categories, plus any category present on an item (legacy).
   const presentCats = all.map(i=>i.category).filter(Boolean);
   const cats = ['all', ...new Set([...catOptions(), ...presentCats])];
