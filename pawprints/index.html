@@ -304,7 +304,7 @@ input[type="date"]::-webkit-date-and-time-value,input[type="time"]::-webkit-date
 // ═══════════════════════════════════════════════
 // VERSION
 // ═══════════════════════════════════════════════
-const APP_VERSION = 'v0.95.0';
+const APP_VERSION = 'v0.96.0';
 // Google Analytics 4 measurement ID for PawPrints. Paste the dedicated property's
 // "G-XXXXXXXXXX" id here to turn analytics on; empty = analytics fully off. Tracking is
 // anonymous (anonymize_ip, no personal data) and is skipped entirely in demo mode.
@@ -497,7 +497,8 @@ function checkWalkBadges(announce){
   const gotPrestige = P > prevP;
   if(newly.length) newly.forEach(b=> p.badgesSeen.push(b.mi));
   if(gotPrestige) p.prestige = P;
-  if(newly.length || gotPrestige) save(false);
+  // Derived from walk logs: stamp only when a badge/prestige was actually gained (the lazy seed above is unstamped, like seedWalkBadges).
+  if(newly.length || gotPrestige){ touchRec(p); save(false); }
   // Full-screen celebration (waits for dismissal) instead of a fleeting toast — deferred so the
   // walk form's own closeModal() doesn't immediately close it. Prestige takes precedence.
   if(announce && (gotPrestige || newly.length)){
@@ -605,6 +606,14 @@ const GCAL_SCOPES = 'https://www.googleapis.com/auth/calendar.events https://www
 // HELPERS
 // ═══════════════════════════════════════════════
 const genId = () => Math.random().toString(36).slice(2, 11);
+// Per-record "last modified" stamp (ms). Every same-id sync merge keeps the copy with the
+// higher _mod, so EVERY user create/edit of a record in SYNC_COLLECTIONS must pass through
+// here, or that edit can lose to an older copy on another device. Missing _mod counts as 0
+// (ties keep the side each merge preferred before stamps existed). Device clocks are trusted.
+const touchRec = r => { if(r && typeof r==='object') r._mod = Date.now(); return r; };
+const recMod = r => (r && typeof r._mod === 'number' && isFinite(r._mod)) ? r._mod : 0;
+// Same-id merge: `pref` is the side the merge favoured before stamps existed; `other` wins only when strictly newer.
+const newerRec = (pref, other) => recMod(other) > recMod(pref) ? other : pref;
 const esc = (s) => { if (s === 0) return '0'; if (!s && s !== 0) return ''; if (typeof s !== 'string') s = String(s); const d = document.createElement('div'); d.textContent = s; return d.innerHTML; };
 const fmtDate = (d) => d ? new Date(dateSafe(d)).toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric' }) : '—';
 const fmtDateTime = (d) => d ? new Date(d).toLocaleString('en-US', { month:'short', day:'numeric', hour:'numeric', minute:'2-digit' }) : '—';
@@ -818,8 +827,8 @@ function draftSnapshot(){
   if(!draftMeaningful(kind)) return;
   data.drafts = data.drafts || [];
   const rec = { kind, label:draftLabelText(kind), fields:draftFields(), lines:draftLines(), tags:draftTags(), savedAt:Date.now(), petId:data.activePetId };
-  if(openDraft.id && data.drafts.some(d=>d.id===openDraft.id)){ data.drafts = data.drafts.map(d => d.id===openDraft.id ? {...d, ...rec} : d); }
-  else { if(!openDraft.id) openDraft.id = genId(); data.drafts.unshift({ id:openDraft.id, ...rec }); }
+  if(openDraft.id && data.drafts.some(d=>d.id===openDraft.id)){ data.drafts = data.drafts.map(d => d.id===openDraft.id ? touchRec({...d, ...rec}) : d); }
+  else { if(!openDraft.id) openDraft.id = genId(); data.drafts.unshift(touchRec({ id:openDraft.id, ...rec })); }
   save(false);
 }
 function resumeDraft(id){
@@ -929,7 +938,7 @@ function markDeleted(ids){ data.deleted = data.deleted || {}; (Array.isArray(ids
 // Deletes copy the record into data.trash for 30 days so a mis-tap can be undone from
 // Settings. A restore gets a NEW id: the old one is tombstoned, and tombstones union-merge
 // across devices, so reusing it would get the restored record deleted again on next sync.
-function trashRecord(coll, rec, label){ if(!rec) return; data.trash = data.trash || []; data.trash.unshift({ id: genId(), coll, rec: JSON.parse(JSON.stringify(rec)), label: String(label||'').slice(0,120), deletedAt: Date.now(), petId: rec.petId || data.activePetId || null }); }
+function trashRecord(coll, rec, label){ if(!rec) return; data.trash = data.trash || []; data.trash.unshift(touchRec({ id: genId(), coll, rec: JSON.parse(JSON.stringify(rec)), label: String(label||'').slice(0,120), deletedAt: Date.now(), petId: rec.petId || data.activePetId || null })); }
 // Age-based, so every device drops the same entries without needing tombstones.
 function pruneAged(){
   const now = Date.now(), max = 30*86400000;
@@ -945,9 +954,9 @@ function restoreTrash(id){
   if(rec.petId && !data.pets.some(p=>p.id===rec.petId)){ showToast('⚠️ That dog was removed — can\'t restore'); return; }
   const oldId = rec.id;
   rec.id = genId();
-  data[entry.coll].push(rec);
+  data[entry.coll].push(touchRec(rec));
   // A restored med gets a new id: re-point its dose logs so the history follows it.
-  if(entry.coll==='meds' && oldId) (data.logs||[]).forEach(l => { if(l.type==='med' && l.medId===oldId) l.medId = rec.id; });
+  if(entry.coll==='meds' && oldId) (data.logs||[]).forEach(l => { if(l.type==='med' && l.medId===oldId){ l.medId = rec.id; touchRec(l); } });
   if(entry.coll==='logs' && rec.type==='med') recomputeMedLastGiven(rec.medId);
   if(entry.coll==='logs' && rec.type==='measure') recomputeMeasurements(rec.petId);
   data.trash = data.trash.filter(t=>t.id!==id); markDeleted(id);
@@ -989,15 +998,17 @@ async function loadFromFirestore(quiet){
         // Viewing someone else's dogs: never touch own localStorage. On a re-pull of the SAME
         // owner's doc, keep in-memory records the pull lacks (logged just before it, write still
         // queued) so the follow-up save carries them; this device keeps no other copy in shared
-        // mode. Remote wins per id and tombstones from either side drop records, as in the owner
-        // merge below. A first load (memory holds own or another owner's data) replaces outright.
+        // mode. Same id on both sides: the newer _mod wins (tie = remote), and tombstones from
+        // either side drop records, as in the owner merge below. A first load (memory holds own
+        // or another owner's data) replaces outright.
         const prev = sharedLoadedUid === uid ? data : null;
         data = Object.assign(JSON.parse(JSON.stringify(DATA_DEFAULTS)), d);
         if(prev){
           const tomb = Object.assign({}, d.deleted||{}, prev.deleted||{});
           data.deleted = tomb;
           SYNC_COLLECTIONS.forEach(k => {
-            const remote = (data[k]||[]).filter(r => r && !tomb[r.id]);
+            const prevById = new Map((prev[k]||[]).filter(x => x && x.id).map(x => [x.id, x]));
+            const remote = (data[k]||[]).filter(r => r && !tomb[r.id]).map(r => prevById.has(r.id) ? newerRec(r, prevById.get(r.id)) : r);
             const remoteIds = new Set(remote.map(r=>r.id));
             const localOnly = (prev[k]||[]).filter(x => x && x.id && !remoteIds.has(x.id) && !tomb[x.id]);
             data[k] = [...remote, ...localOnly];
@@ -1012,18 +1023,26 @@ async function loadFromFirestore(quiet){
         if(!quiet) showToast('✅ Opened '+(sharedOwnerName?sharedOwnerName+'’s':'shared')+' dogs ('+(SHARE_ACCESS_LABEL[sharedAccess]||'access')+')');
         return;
       }
-      // Own data — merge remote into local by id across each collection (remote wins
-      // per id; records that exist only on this device are kept; tombstoned ids are
-      // dropped from both sides so deletes propagate instead of resurrecting).
+      // Own data — merge remote into local by id across each collection (same id on both
+      // sides: the newer _mod wins, tie = remote; records that exist only on this device are
+      // kept; tombstoned ids are dropped from both sides so deletes propagate instead of
+      // resurrecting). A local copy newer than the cloud's means a stale device overwrote it
+      // there, so this device is marked dirty to push its copy back.
       const tomb = mergeTombstones(d.deleted);
-      let pulled = 0; // records the cloud had that this device didn't
+      let pulled = 0, keptNewer = 0; // records the cloud had that this device didn't; local copies newer than the cloud's
       SYNC_COLLECTIONS.forEach(k => {
-        const remote = (d[k] || []).filter(r => r && !tomb[r.id]);
+        const localById = new Map((data[k]||[]).filter(x => x && x.id).map(x => [x.id, x]));
+        const remote = (d[k] || []).filter(r => r && !tomb[r.id]).map(r => {
+          const loc = localById.get(r.id); if(!loc) return r;
+          const win = newerRec(r, loc); if(win === loc) keptNewer++;
+          return win;
+        });
         const remoteIds = new Set(remote.map(r=>r.id)), localIds = new Set((data[k]||[]).map(x=>x.id));
         pulled += remote.filter(r => !localIds.has(r.id)).length;
         const localOnly = (data[k]||[]).filter(x => !remoteIds.has(x.id) && !tomb[x.id]);
         data[k] = [...remote, ...localOnly];
       });
+      if(keptNewer) setCloudDirty(true);
       pruneAged();
       data.gcalEvents = Object.assign({}, d.gcalEvents||{}, data.gcalEvents||{});
       data.settings = Object.assign({}, d.settings||{}, data.settings||{});
@@ -1032,7 +1051,11 @@ async function loadFromFirestore(quiet){
       // The selected dog is per-device: a resume pull must not silently switch the dog the next entry is logged for.
       if(!(data.activePetId && data.pets.some(p=>p.id===data.activePetId)) && d.activePetId && data.pets.some(p=>p.id===d.activePetId)) data.activePetId = d.activePetId;
       if(!data.activePetId && data.pets[0]) data.activePetId = data.pets[0].id;
+      // Load-time migrations deliberately do NOT touchRec: they are deterministic and idempotent,
+      // so every device derives the same result, and stamping them would make each device's
+      // migrated copy "newer" in turn and churn records across devices.
       backfillVetContacts(); migrateFeedItems(); migrateMedDoses(); migrateMedDosesFromAudit(); migrateMeasurements(); seedWalkBadges(); saveLocal(); render();
+      if(keptNewer) saveToFirestore(); // put this device's newer copies back in the cloud now
       if(!quiet) showToast('✅ Synced from cloud');
       else if(pulled) showToast('⬇️ Synced '+pulled+' item'+(pulled===1?'':'s')+' from your other devices');
     } else if(shared){
@@ -1071,8 +1094,8 @@ async function saveToFirestore(){
     const ref = db.collection('pawprints').doc(uid);
     // Anti-clobber: the set() below replaces the WHOLE doc, so a device that hasn't
     // pulled in a while would erase records other devices added since. Before writing,
-    // rescue any remote-only records into this device's data (local wins per id — we're
-    // saving this device's freshest state; only records we don't have at all are added).
+    // rescue any remote-only records into this device's data, and adopt remote copies with a
+    // newer _mod than ours (otherwise local wins per id; local-only records are never dropped).
     // Throttled: skip when we've seen the cloud doc in the last 60s (photos make it big),
     // and when the page is hidden (a backgrounding phone gets one round trip, not two).
     let rescued = 0;
@@ -1087,6 +1110,12 @@ async function saveToFirestore(){
           const tomb = mergeTombstones(remote.deleted);
           SYNC_COLLECTIONS.forEach(k => {
             if((data[k]||[]).some(x => x && tomb[x.id])) data[k] = data[k].filter(x => !tomb[x.id]);
+            // Same id on both sides: a strictly newer remote copy replaces ours (an edit made on
+            // another device since this one last pulled); otherwise ours wins as before.
+            const remoteById = new Map((remote[k]||[]).filter(x => x && x.id && !tomb[x.id]).map(x => [x.id, x]));
+            let newer = 0;
+            const merged = (data[k]||[]).map(x => { const r = x && remoteById.get(x.id); if(r && recMod(r) > recMod(x)){ newer++; return r; } return x; });
+            if(newer){ data[k] = merged; rescued += newer; }
             const localIds = new Set((data[k]||[]).map(x=>x.id));
             const remoteOnly = (remote[k]||[]).filter(x => x && x.id && !localIds.has(x.id) && !tomb[x.id]);
             if(remoteOnly.length){ data[k] = [...(data[k]||[]), ...remoteOnly]; rescued += remoteOnly.length; }
@@ -1226,9 +1255,10 @@ function exitSharedProfile(silent){
 // iOS can resurrect a frozen page with an OLD `data` in memory while localStorage holds
 // newer entries (logged before the freeze, never uploaded). Overwriting the blob from
 // stale memory used to erase them everywhere, so every write first adopts stored records
-// memory doesn't have. Memory wins per id (it holds the user's latest edits); tombstoned
+// memory doesn't have. Same id in both: the newer _mod wins (tie = memory, which holds this
+// page's latest edits), so a stale page can't overwrite an edit a newer page stored. Tombstoned
 // ids stay dead. auditLog only adopts entries newer than memory's oldest, so "Clear
-// history" and the 500 cap aren't undone. Returns the number of records adopted.
+// history" and the 500 cap aren't undone. Returns the number of records adopted or replaced.
 function mergeFromLocalStorage(){
   if(demoMode || sharedOwnerUid) return 0;
   let stored = null;
@@ -1238,7 +1268,12 @@ function mergeFromLocalStorage(){
     const tomb = mergeTombstones(stored.deleted);
     SYNC_COLLECTIONS.forEach(k => {
       const src = Array.isArray(stored[k]) ? stored[k] : []; if(!src.length) return;
-      const mem = Array.isArray(data[k]) ? data[k] : [], ids = new Set(mem.map(x => x && x.id));
+      let mem = Array.isArray(data[k]) ? data[k] : [];
+      const srcById = new Map(src.filter(x => x && x.id).map(x => [x.id, x]));
+      let replaced = 0;
+      mem = mem.map(x => { const s = x && x.id && !tomb[x.id] ? srcById.get(x.id) : null; if(s && recMod(s) > recMod(x)){ replaced++; return JSON.parse(JSON.stringify(s)); } return x; });
+      if(replaced){ data[k] = mem; adopted += replaced; }
+      const ids = new Set(mem.map(x => x && x.id));
       let add = src.filter(x => x && x.id && !ids.has(x.id) && !tomb[x.id]);
       if(k === 'auditLog' && add.length){
         const oldest = mem.reduce((m,x) => (x && x.ts && (!m || x.ts < m)) ? x.ts : m, '');
@@ -1330,7 +1365,7 @@ function cap(s){ return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
 // Record a change. Caller persists via save() afterwards.
 function logChange(action, entity, detail){
   data.auditLog = data.auditLog || [];
-  data.auditLog.unshift({ id:genId(), ts:new Date().toISOString(), action, entity, detail:detail||'', by:actor(), uid: currentUser ? currentUser.uid : null });
+  data.auditLog.unshift(touchRec({ id:genId(), ts:new Date().toISOString(), action, entity, detail:detail||'', by:actor(), uid: currentUser ? currentUser.uid : null })); // append-only: stamped at creation, never edited
   if(data.auditLog.length > 500) data.auditLog = data.auditLog.slice(0, 500);
 }
 const AUDIT_ICON = { added:'➕', edited:'✏️', deleted:'🗑️', logged:'📝', restored:'♻️', cleared:'🧹', marked:'✅', sent:'📧' };
@@ -1479,8 +1514,8 @@ function saveRecord(id){
   const f = { type:rtype, vaccineType:isVax?fv('rc-vactype'):'', testedFor:isTest?fv('rc-testfor'):'', result:isTest?fv('rc-result'):'', name:fv('rc-name'), recordNo:fv('rc-recordno'), date:fv('rc-date'), time:fv('rc-time'), vet:fv('rc-vet'), clinic:fv('rc-clinic'), address:fv('rc-address'), city:fv('rc-city'), state:fv('rc-state'), zip:fv('rc-zip'), phone:fv('rc-phone'), cost:fv('rc-cost'), nextDue:fv('rc-nextdue'), notes:fv('rc-notes'), provider:'' };
   if(!f.name && !f.type){ showToast('⚠️ Enter a name'); return; }
   if(!f.name) f.name = f.type;
-  if(id) data.records = data.records.map(r => r.id===id ? {...r, ...f} : r);
-  else data.records.unshift({ id:genId(), petId:data.activePetId, ...f });
+  if(id) data.records = data.records.map(r => r.id===id ? touchRec({...r, ...f}) : r);
+  else data.records.unshift(touchRec({ id:genId(), petId:data.activePetId, ...f }));
   logChange(id?'edited':'added','record', [f.type, f.name].filter(Boolean).join(' · '));
   closeModal(); save(); showToast('📋 Saved');
   gcalPushOrQueue();
@@ -2066,8 +2101,10 @@ function measureLogs(petId){ return (data.logs||[]).filter(l => l.type==='measur
 function recomputeMeasurements(petId){
   const p = petId && (data.pets||[]).find(x=>x.id===petId); if(!p) return;
   const newest = measureLogs(petId)[0]; if(!newest) return;
-  p.measNeck = newest.neck||''; p.measChest = newest.chest||''; p.measLength = newest.length||''; p.measHeight = newest.height||'';
-  p.measUnit = newest.unit||'in'; p.measDate = newest.dateTime.slice(0,10);
+  const next = { measNeck:newest.neck||'', measChest:newest.chest||'', measLength:newest.length||'', measHeight:newest.height||'', measUnit:newest.unit||'in', measDate:newest.dateTime.slice(0,10) };
+  // Derived mirror: stamp the pet only on a real change, so a stale device re-deriving the
+  // same values can't out-date a profile edit made elsewhere.
+  if(Object.keys(next).some(k => p[k] !== next[k])){ Object.assign(p, next); touchRec(p); }
 }
 // Idempotent load-time migration, same shape as migrateMedDoses: dogs measured before v0.84
 // get one starter snapshot with a pet-derived id (cross-device dedupe); the measLogSeeded
@@ -2252,12 +2289,12 @@ function savePet(id){
     vet2Name:fv('p-vet2name'), vet2Doctor:fv('p-vet2doctor'), vet2Phone:fv('p-vet2phone'), vet2Email:fv('p-vet2email'), notes:fv('p-notes') };
   let pid = id;
   const prev = id ? data.pets.find(p => p.id===id) : null;
-  if(id){ data.pets = data.pets.map(p => p.id===id ? {...p, ...fields} : p); logChange('edited','dog profile', name); showToast('✅ Saved'); }
-  else { pid = genId(); data.pets.push({ id:pid, ...fields, badgesSeen:[], prestige:0, measLogSeeded:true }); data.activePetId = pid; logChange('added','dog', name); showToast('🐾 '+name+' added'); }
+  if(id){ data.pets = data.pets.map(p => p.id===id ? touchRec({...p, ...fields}) : p); logChange('edited','dog profile', name); showToast('✅ Saved'); }
+  else { pid = genId(); data.pets.push(touchRec({ id:pid, ...fields, badgesSeen:[], prestige:0, measLogSeeded:true })); data.activePetId = pid; logChange('added','dog', name); showToast('🐾 '+name+' added'); }
   // Changed measurements → a dated snapshot in the measurement history (the meas* fields stay the current mirror).
   const mv = k => String(fields[k]||'').trim();
   if(MEAS_KEYS.some(k => mv(k)) && (!prev || MEAS_KEYS.some(k => mv(k) !== String(prev[k]||'').trim()))){
-    const mrec = { id:genId(), petId:pid, createdAt:new Date().toISOString(), type:'measure', neck:mv('measNeck'), chest:mv('measChest'), length:mv('measLength'), height:mv('measHeight'), unit:fields.measUnit, dateTime:(fields.measDate||todayISO())+'T12:00', notes:'' };
+    const mrec = touchRec({ id:genId(), petId:pid, createdAt:new Date().toISOString(), type:'measure', neck:mv('measNeck'), chest:mv('measChest'), length:mv('measLength'), height:mv('measHeight'), unit:fields.measUnit, dateTime:(fields.measDate||todayISO())+'T12:00', notes:'' });
     data.logs.unshift(mrec); journalLog(mrec);
     logChange('logged', LOG_ENTITY.measure, logSummary(mrec).replace(/<[^>]+>/g,''));
     const np = data.pets.find(p => p.id===pid); if(np) np.measLogSeeded = true;
@@ -2268,7 +2305,7 @@ function savePet(id){
   if(num(wVal) != null){
     const latest = weightsFor(pid)[0];
     if(!latest || String(latest.value) !== String(wVal)){
-      data.logs.unshift({ id:genId(), petId:pid, type:'weight', dateTime:nowLocalISO(), value:wVal, unit:fields.weightUnit, source:'manual', notes:'' });
+      data.logs.unshift(touchRec({ id:genId(), petId:pid, type:'weight', dateTime:nowLocalISO(), value:wVal, unit:fields.weightUnit, source:'manual', notes:'' }));
       logChange('logged','weight', wVal+' '+fields.weightUnit);
     }
   }
@@ -2283,8 +2320,9 @@ function syncVetContacts(pid){
   const upsert = (linkKey, name, org, phone, email) => {
     if(!name && !org && !phone && !email) return; // nothing to record
     let c = data.contacts.find(x => x._vetLink === linkKey);
-    if(c){ c.name = name||''; c.org = org||''; c.phone = phone||''; c.email = email||''; }
-    else { data.contacts.unshift({ id:genId(), _vetLink:linkKey, role:'Vet', name:name||'', org:org||'', phone:phone||'', email:email||'', address:'', website:'', notes:'From '+p.name+'’s profile' }); }
+    // Derived mirror of the profile (also re-run at every load): stamp only on a real change.
+    if(c){ if(c.name !== (name||'') || c.org !== (org||'') || c.phone !== (phone||'') || c.email !== (email||'')){ c.name = name||''; c.org = org||''; c.phone = phone||''; c.email = email||''; touchRec(c); } }
+    else { data.contacts.unshift(touchRec({ id:genId(), _vetLink:linkKey, role:'Vet', name:name||'', org:org||'', phone:phone||'', email:email||'', address:'', website:'', notes:'From '+p.name+'’s profile' })); }
   };
   upsert(pid+':vet1', p.vetDoctor, p.vetName, p.vetPhone, p.vetEmail);
   upsert(pid+':vet2', p.vet2Doctor, p.vet2Name, p.vet2Phone, p.vet2Email);
@@ -2328,7 +2366,7 @@ const LOG_ENTITY = { feed:'feeding', water:'water', potty:'potty break', walk:'w
 function addLog(entry){
   if(denyLog()) return;
   if(!data.activePetId){ promptAddDog(); return; }
-  const rec = { id:genId(), petId:data.activePetId, createdAt:new Date().toISOString(), ...entry };
+  const rec = touchRec({ id:genId(), petId:data.activePetId, createdAt:new Date().toISOString(), ...entry });
   data.logs.unshift(rec);
   journalLog(rec);
   logChange('logged', LOG_ENTITY[rec.type]||'activity', (logSummary(rec)||'').replace(/<[^>]+>/g,''));
@@ -2557,16 +2595,18 @@ function pickNearestObs(obs, t){ let chosen=null, bd=Infinity; for(const o of (o
 // Weather saved on a walk/potty must reflect the time OF THE ENTRY, not when it was typed in.
 // Entries at ~now poll a fresh current reading; backdated ones resolve the real reading for that
 // time — nearest NWS station observation, else Open-Meteo's hourly value for that hour.
+// Weather is an edit to the entry, so it stamps _mod; an unchanged re-check doesn't (no churn).
+function putWeather(log, w){ if(JSON.stringify(log.weather||null) !== JSON.stringify(w)){ log.weather = w; touchRec(log); } }
 async function applyWalkWeather(log, geo){
   const t = new Date(log.dateTime).getTime(); if(isNaN(t)) return false;
   if(Math.abs(Date.now() - t) <= 60*60000){
     const b = await fetchWxBundle(geo); // live fetch, not the cached header pill
-    log.weather = { tempF:b.current.tempF, label:b.current.label, emoji:b.current.emoji, place:geo.name, source:b.source };
+    putWeather(log, { tempF:b.current.tempF, label:b.current.label, emoji:b.current.emoji, place:geo.name, source:b.source });
     return true;
   }
   try {
     const chosen = pickNearestObs(await nwsDayObservations(geo, log.dateTime.slice(0,10)), t);
-    if(chosen){ log.weather = { tempF:chosen.tempF, label:chosen.label, emoji:chosen.emoji, place:geo.name, source:'NWS obs', historical:true }; return true; }
+    if(chosen){ putWeather(log, { tempF:chosen.tempF, label:chosen.label, emoji:chosen.emoji, place:geo.name, source:'NWS obs', historical:true }); return true; }
   } catch(e){ /* fall through to Open-Meteo */ }
   return await fetchWalkWeatherFor(log);
 }
@@ -2784,7 +2824,7 @@ async function fetchWalkWeatherFor(log){
   let bi = 0, bd = Infinity;
   for(let i=0;i<times.length;i++){ const d = Math.abs(new Date(times[i]).getTime() - targetMs); if(d < bd){ bd = d; bi = i; } }
   const code = j.hourly.weather_code[bi], w = weatherFromCode(code);
-  log.weather = { tempF:Math.round(j.hourly.temperature_2m[bi]), code, label:w.label, emoji:w.emoji, place:geo.name, historical:true };
+  putWeather(log, { tempF:Math.round(j.hourly.temperature_2m[bi]), code, label:w.label, emoji:w.emoji, place:geo.name, historical:true });
   return true;
 }
 // Backfill weather on past Home walks that don't have it yet.
@@ -2818,7 +2858,7 @@ async function recheckHomeWeather(){
     for(const l of byDate[d]){
       const t = new Date(l.dateTime).getTime();
       const chosen = pickNearestObs(obs, t);
-      if(chosen){ l.weather = { tempF:chosen.tempF, label:chosen.label, emoji:chosen.emoji, place:geo.name, source:'NWS obs', historical:true }; ok++; nws++; }
+      if(chosen){ putWeather(l, { tempF:chosen.tempF, label:chosen.label, emoji:chosen.emoji, place:geo.name, source:'NWS obs', historical:true }); ok++; nws++; }
       else { try { if(await fetchWalkWeatherFor(l)) ok++; } catch(e){} }
     }
     await new Promise(r=>setTimeout(r,150));
@@ -2954,14 +2994,14 @@ function saveVet(id){
   const f = { date:fv('vt-date'), time:fv('vt-time'), cost:cost, reason:fv('vt-reason'), vet:fv('vt-vet'), clinic:fv('vt-clinic'), address:fv('vt-address'), city:fv('vt-city'), state:fv('vt-state'), zip:fv('vt-zip'), weight:fv('vt-weight'), followUpDate:fv('vt-follow'), followUpTime:fv('vt-followtime'), notes:fv('vt-notes'),
     lineItems:lineItems, paidBy:fv('vt-paidby'), payMethod:payMethod, ccBrand:isCard?fv('vt-ccbrand'):'', ccLast4:isCard?fv('vt-cclast4'):'' };
   let visitId = id;
-  if(id){ data.vetVisits = data.vetVisits.map(v => v.id===id ? {...v, ...f} : v); }
-  else { visitId = genId(); data.vetVisits.unshift({ id:visitId, petId:data.activePetId, ...f }); }
+  if(id){ data.vetVisits = data.vetVisits.map(v => v.id===id ? touchRec({...v, ...f}) : v); }
+  else { visitId = genId(); data.vetVisits.unshift(touchRec({ id:visitId, petId:data.activePetId, ...f })); }
   // weight recorded at a visit feeds the weight history (the replaced log is tombstoned so
   // id-union merges, local or cloud, can't bring the old copy back as a duplicate)
   markDeleted(data.logs.filter(l => l.type==='weight' && l.source===visitId).map(l => l.id));
   data.logs = data.logs.filter(l => !(l.type==='weight' && l.source===visitId));
   if(num(f.weight) != null){
-    data.logs.unshift({ id:genId(), petId:data.activePetId, type:'weight', dateTime:(f.date||todayISO())+'T12:00', value:f.weight, unit:activePet().weightUnit||'lb', source:visitId, notes:'At vet visit' });
+    data.logs.unshift(touchRec({ id:genId(), petId:data.activePetId, type:'weight', dateTime:(f.date||todayISO())+'T12:00', value:f.weight, unit:activePet().weightUnit||'lb', source:visitId, notes:'At vet visit' }));
   }
   logChange(id?'edited':'added','vet visit', (f.reason||'visit')+' · '+fmtDate(f.date));
   closeModal(); save(); showToast('🏥 Vet visit saved');
@@ -3070,8 +3110,8 @@ function saveGroom(id){
   const isCard = payMethod==='Credit card' || payMethod==='Debit card';
   const f = { date:fv('gr-date'), time:fv('gr-time'), cost:cost, groomer:fv('gr-by'), address:fv('gr-address'), city:fv('gr-city'), state:fv('gr-state'), zip:fv('gr-zip'), phone:fv('gr-phone'), services, nextDueDate:fv('gr-next'), notes:fv('gr-notes'),
     lineItems:lineItems, paidBy:fv('gr-paidby'), payMethod:payMethod, ccBrand:isCard?fv('gr-ccbrand'):'', ccLast4:isCard?fv('gr-cclast4'):'' };
-  if(id) data.grooming = data.grooming.map(g => g.id===id ? {...g, ...f} : g);
-  else data.grooming.unshift({ id:genId(), petId:data.activePetId, ...f });
+  if(id) data.grooming = data.grooming.map(g => g.id===id ? touchRec({...g, ...f}) : g);
+  else data.grooming.unshift(touchRec({ id:genId(), petId:data.activePetId, ...f }));
   logChange(id?'edited':'added','grooming', [services.join(', '), fmtDate(f.date)].filter(Boolean).join(' · '));
   closeModal(); save(); showToast('✂️ Grooming saved');
   gcalPushOrQueue();
@@ -3120,8 +3160,8 @@ function saveMed(id){
   if(!f.name){ showToast('⚠️ Enter a name'); return; }
   const asNeededCb = document.getElementById('md-asneeded');
   if(asNeededCb && asNeededCb.checked){ f.intervalDays = 0; f.nextDue = ''; }
-  if(id) data.meds = data.meds.map(m => m.id===id ? {...m, ...f} : m);
-  else data.meds.unshift({ id:genId(), petId:data.activePetId, ...f, doseLogSeeded:true }); // new meds start their history at the first "Gave it"
+  if(id) data.meds = data.meds.map(m => m.id===id ? touchRec({...m, ...f}) : m);
+  else data.meds.unshift(touchRec({ id:genId(), petId:data.activePetId, ...f, doseLogSeeded:true })); // new meds start their history at the first "Gave it"
   logChange(id?'edited':'added','medication', [f.name, f.kind].filter(Boolean).join(' · '));
   closeModal(); save(); showToast('💊 Saved');
   gcalPushOrQueue();
@@ -3130,7 +3170,7 @@ function giveMedNow(id){
   if(denyLog()) return; // logging a dose is caretaker-level, like other activity entries
   const m = data.meds.find(x=>x.id===id); if(!m) return;
   const dt = nowLocalISO();
-  m.lastGiven = dt.slice(0,10); m.nextDue = ''; m.time = dt.slice(11,16); if(!m.givenBy) m.givenBy = 'You';
+  m.lastGiven = dt.slice(0,10); m.nextDue = ''; m.time = dt.slice(11,16); if(!m.givenBy) m.givenBy = 'You'; touchRec(m);
   // Each dose is an activity-log entry, so it has a history. addLog saves, queues the activity sync and records the change-history entry.
   const logged = addLog({ type:'med', petId:m.petId, medId:m.id, name:m.name, kind:m.kind||'', dose:m.dose||'', givenBy:m.givenBy||'You', dateTime:dt, notes:'' });
   if(!logged) save();
@@ -3142,7 +3182,10 @@ function medDoseLogs(medId){ return (data.logs||[]).filter(l => l.type==='med' &
 function recomputeMedLastGiven(medId){
   const m = medId && (data.meds||[]).find(x=>x.id===medId); if(!m) return;
   const newest = medDoseLogs(medId)[0]; if(!newest) return;
-  m.lastGiven = newest.dateTime.slice(0,10); m.time = newest.dateTime.slice(11,16);
+  const lg = newest.dateTime.slice(0,10), tm = newest.dateTime.slice(11,16);
+  // Derived mirror: stamp the med only on a real change, so a stale device re-deriving the
+  // same values can't out-date an edit made elsewhere.
+  if(m.lastGiven !== lg || m.time !== tm){ m.lastGiven = lg; m.time = tm; touchRec(m); }
 }
 // Idempotent load-time migration: meds from before dose logging get one starter dose log
 // at their current Last given. The id is derived from the med id so two devices migrating
@@ -3219,8 +3262,8 @@ function saveIllness(id){
   if(!activePet()){ promptAddDog(); return; }
   const symptoms = [...document.querySelectorAll('#il-symptoms .tag.active')].map(t=>t.dataset.s);
   const f = { start:fv('il-start'), recovery:fv('il-recovery'), symptoms, severity:fv('il-sev'), diagnosis:fv('il-dx'), treatment:fv('il-treat'), notes:fv('il-notes') };
-  if(id) data.illnesses = data.illnesses.map(e => e.id===id ? {...e, ...f} : e);
-  else data.illnesses.unshift({ id:genId(), petId:data.activePetId, ...f });
+  if(id) data.illnesses = data.illnesses.map(e => e.id===id ? touchRec({...e, ...f}) : e);
+  else data.illnesses.unshift(touchRec({ id:genId(), petId:data.activePetId, ...f }));
   logChange(id?'edited':'added','illness', f.diagnosis || symptoms.slice(0,3).join(', ') || fmtDate(f.start));
   closeModal(); save(); showToast('🤒 Illness saved');
 }
@@ -3298,16 +3341,16 @@ function saveInv(id){
   const f = { category:fv('iv-cat'), brand:fv('iv-brand'), name:fv('iv-name'), qty:fv('iv-qty'), unit:fv('iv-unit'), size:fv('iv-size'), clothingSize:fv('iv-clothsize'),
     cost:fv('iv-cost'), purchaseDate:fv('iv-date'), store:fv('iv-store'), upc:fv('iv-upc'), maker:fv('iv-maker'), model:fv('iv-model'), reorderUrl:fv('iv-url'), asin:normalizeAsin(fv('iv-asin')), paidBy:fv('iv-paidby'), payMethod:payMethod, ccBrand:isCard?fv('iv-ccbrand'):'', ccLast4:isCard?fv('iv-cclast4'):'', noLifecycle:noLifecycle, startDate:noLifecycle?'':fv('iv-start'), endDate:noLifecycle?'':fv('iv-end'), runningLow:document.getElementById('iv-low').checked, trackCost:document.getElementById('iv-track').checked, notes:fv('iv-notes') };
   if(!f.name){ showToast('⚠️ Enter an item name'); return; }
-  if(id) data.inventory = data.inventory.map(x => x.id===id ? {...x, ...f} : x);
-  else data.inventory.unshift({ id:genId(), petId:data.activePetId, ...f });
+  if(id) data.inventory = data.inventory.map(x => x.id===id ? touchRec({...x, ...f}) : x);
+  else data.inventory.unshift(touchRec({ id:genId(), petId:data.activePetId, ...f }));
   logChange(id?'edited':'added','supply', [f.category, (f.brand?f.brand+' ':'')+f.name].filter(Boolean).join(' · '));
   closeModal(); save(); showToast('🛒 Saved');
 }
-function toggleLow(id){ if(denyManage()) return; const it = data.inventory.find(x=>x.id===id); if(it){ it.runningLow = !it.runningLow; logChange('edited','supply', (it.brand?it.brand+' ':'')+(it.name||'')+(it.runningLow?' — marked low':' — restocked')); save(); } }
+function toggleLow(id){ if(denyManage()) return; const it = data.inventory.find(x=>x.id===id); if(it){ it.runningLow = !it.runningLow; touchRec(it); logChange('edited','supply', (it.brand?it.brand+' ':'')+(it.name||'')+(it.runningLow?' — marked low':' — restocked')); save(); } }
 // One-tap: open an inventory item today (start using it).
-function startInv(id){ if(denyManage()) return; const it = data.inventory.find(x=>x.id===id); if(!it) return; it.startDate = todayISO(); if(it.endDate && it.endDate < it.startDate) it.endDate=''; logChange('edited','supply', (it.brand?it.brand+' ':'')+(it.name||'')+' — started'); save(); showToast('▶️ Started today'); }
+function startInv(id){ if(denyManage()) return; const it = data.inventory.find(x=>x.id===id); if(!it) return; it.startDate = todayISO(); if(it.endDate && it.endDate < it.startDate) it.endDate=''; touchRec(it); logChange('edited','supply', (it.brand?it.brand+' ':'')+(it.name||'')+' — started'); save(); showToast('▶️ Started today'); }
 // One-tap: finish an in-use item today (mark it used up).
-function finishInv(id){ if(denyManage()) return; const it = data.inventory.find(x=>x.id===id); if(!it) return; if(!it.startDate) it.startDate = todayISO(); it.endDate = todayISO(); it.runningLow = false; logChange('edited','supply', (it.brand?it.brand+' ':'')+(it.name||'')+' — finished'); save(); showToast('✅ Finished today'); }
+function finishInv(id){ if(denyManage()) return; const it = data.inventory.find(x=>x.id===id); if(!it) return; if(!it.startDate) it.startDate = todayISO(); it.endDate = todayISO(); it.runningLow = false; touchRec(it); logChange('edited','supply', (it.brand?it.brand+' ':'')+(it.name||'')+' — finished'); save(); showToast('✅ Finished today'); }
 
 // ═══════════════════════════════════════════════
 // CONTACTS + vCARDS
@@ -3339,8 +3382,8 @@ function saveContact(id){
   draftCommit();
   const f = { role:fv('ct-role'), name:fv('ct-name'), org:fv('ct-org'), phone:fv('ct-phone'), email:fv('ct-email'), address:fv('ct-addr'), city:fv('ct-city'), state:fv('ct-state'), zip:fv('ct-zip'), website:fv('ct-web'), notes:fv('ct-notes') };
   if(!f.name && !f.org){ showToast('⚠️ Enter a name or business'); return; }
-  if(id) data.contacts = data.contacts.map(c=>c.id===id?{...c,...f}:c);
-  else data.contacts.unshift({ id:genId(), ...f });
+  if(id) data.contacts = data.contacts.map(c=>c.id===id?touchRec({...c,...f}):c);
+  else data.contacts.unshift(touchRec({ id:genId(), ...f }));
   logChange(id?'edited':'added','contact', [f.role, f.name||f.org].filter(Boolean).join(' · '));
   closeModal(); save(); showToast('📇 Contact saved');
 }
@@ -4033,8 +4076,8 @@ function saveEvent(id){
   const f = { title:title, date:fv('ev-date'), time:fv('ev-time'), location:fv('ev-loc'), notes:fv('ev-notes'), evtype:fv('ev-type')||'General' };
   data.customEvents = data.customEvents || [];
   let eid = id;
-  if(id){ data.customEvents = data.customEvents.map(x => x.id===id ? {...x, ...f} : x); }
-  else { eid = genId(); data.customEvents.unshift({ id:eid, petId:data.activePetId, ...f }); }
+  if(id){ data.customEvents = data.customEvents.map(x => x.id===id ? touchRec({...x, ...f}) : x); }
+  else { eid = genId(); data.customEvents.unshift(touchRec({ id:eid, petId:data.activePetId, ...f })); }
   logChange(id?'edited':'added','reminder', title+' · '+fmtDate(f.date));
   closeModal(); save(); showToast('📌 Reminder saved');
   gcalPushOrQueue(); // push it (and anything else pending) to Google Calendar
@@ -4693,7 +4736,7 @@ function timelineRow(l){
 function dupLog(id){
   if(denyLog()) return;
   const src = data.logs.find(x=>x.id===id); if(!src) return;
-  const copy = { ...src, id: genId(), createdAt: new Date().toISOString() };
+  const copy = touchRec({ ...src, id: genId(), createdAt: new Date().toISOString() });
   data.logs.unshift(copy);
   journalLog(copy);
   logChange('logged', LOG_ENTITY[copy.type]||'activity', 'duplicated: '+(logSummary(copy)||'').replace(/<[^>]+>/g,''));
@@ -4764,7 +4807,7 @@ function saveEditLog(id){
   if(denyLog()) return;
   if(!futureLogOk(fv('e-dt'))) return;
   const l = data.logs.find(x => x.id === id); if(!l) return;
-  l.dateTime = fv('e-dt'); l.notes = fv('e-note');
+  l.dateTime = fv('e-dt'); l.notes = fv('e-note'); touchRec(l);
   if(l.type === 'feed'){ l.foodType = fv('e-food'); l.foodItem = fv('e-fooditem')||''; l.amount = fv('e-amt'); l.unit = fv('e-unit'); l.foodPlace = fv('e-place'); }
   else if(l.type === 'water'){ l.place = fv('e-place'); }
   else if(l.type === 'potty'){ l.result = pottyResultFrom('e') || l.result; l.place = fv('e-place'); l.stool = fv('e-stool'); l.location = (fv('e-loc')||'home')==='other'?'other':'home'; }
@@ -4920,8 +4963,8 @@ function saveNote(id){
   const kEl = document.querySelector('#nt-kind .tag.active');
   const f = { kind:(kEl?kEl.dataset.k:'note'), title:title, text:text, dateTime:fv('nt-dt')||nowLocalISO() };
   data.journal = data.journal || [];
-  if(id){ data.journal = data.journal.map(x=>x.id===id ? {...x, ...f} : x); }
-  else { data.journal.unshift({ id:genId(), petId:data.activePetId, ...f }); }
+  if(id){ data.journal = data.journal.map(x=>x.id===id ? touchRec({...x, ...f}) : x); }
+  else { data.journal.unshift(touchRec({ id:genId(), petId:data.activePetId, ...f })); }
   logChange(id?'edited':'added','journal entry', (JOURNAL_KINDS[f.kind].label+': '+(title||text)).slice(0,60));
   closeModal(); save(); showToast(JOURNAL_KINDS[f.kind].e+' Saved to the journal');
 }
@@ -6179,8 +6222,13 @@ function resyncFromCloud(){
   // First-chance PUSH of local changes the cloud never confirmed (upload killed by
   // backgrounding, or a force-closed app) — this is what gets a stranded phone entry
   // to the other devices. Runs before the throttled pull; new ids can't be clobbered.
-  if(cloudDirty) saveToFirestore();
-  if(Date.now() - lastCloudPull < 30000) return;
+  // The pull waits for the push: started together, the pull stamps lastCloudPull first, so
+  // the push skipped its pre-read and wrote this page's stale copies over newer edits made on
+  // other devices (and the pull then read that stale write back). Sequenced, the push's
+  // pre-read adopts newer remote records before it writes.
+  const pullDue = Date.now() - lastCloudPull >= 30000;
+  if(cloudDirty){ const p = saveToFirestore(); if(pullDue) p.then(() => loadFromFirestore(true), () => loadFromFirestore(true)); return; }
+  if(!pullDue) return;
   loadFromFirestore(true);
 }
 // A resurrected page wakes with stale memory: adopt stored entries (and the dirty flag)
