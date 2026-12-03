@@ -304,7 +304,7 @@ input[type="date"]::-webkit-date-and-time-value,input[type="time"]::-webkit-date
 // ═══════════════════════════════════════════════
 // VERSION
 // ═══════════════════════════════════════════════
-const APP_VERSION = 'v0.96.0';
+const APP_VERSION = 'v0.97.0';
 // Google Analytics 4 measurement ID for PawPrints. Paste the dedicated property's
 // "G-XXXXXXXXXX" id here to turn analytics on; empty = analytics fully off. Tracking is
 // anonymous (anonymize_ip, no personal data) and is skipped entirely in demo mode.
@@ -610,7 +610,11 @@ const genId = () => Math.random().toString(36).slice(2, 11);
 // higher _mod, so EVERY user create/edit of a record in SYNC_COLLECTIONS must pass through
 // here, or that edit can lose to an older copy on another device. Missing _mod counts as 0
 // (ties keep the side each merge preferred before stamps existed). Device clocks are trusted.
-const touchRec = r => { if(r && typeof r==='object') r._mod = Date.now(); return r; };
+// Ids stamped by touchRec on THIS page since its last confirmed cloud write: the only records whose
+// replacement by a newer copy from elsewhere discards a local edit (see noteConflict). Memory only, so
+// edits made before a reload are untracked and can't be reported; conflict logging is best-effort.
+let unsyncedEdits = new Set();
+const touchRec = r => { if(r && typeof r==='object'){ r._mod = Date.now(); if(r.id) unsyncedEdits.add(r.id); } return r; };
 const recMod = r => (r && typeof r._mod === 'number' && isFinite(r._mod)) ? r._mod : 0;
 // Same-id merge: `pref` is the side the merge favoured before stamps existed; `other` wins only when strictly newer.
 const newerRec = (pref, other) => recMod(other) > recMod(pref) ? other : pref;
@@ -840,7 +844,7 @@ function resumeDraft(id){
   if(d.tags){ Object.keys(d.tags).forEach(gid => { const grid = document.getElementById(gid); if(!grid) return; const want = d.tags[gid]||[]; grid.querySelectorAll('.tag').forEach(t => t.classList.toggle('active', want.indexOf(t.dataset.s)>-1)); want.forEach(s => { if(![...grid.querySelectorAll('.tag')].some(t=>t.dataset.s===s)){ const b=document.createElement('button'); b.className='tag active'; b.type='button'; b.dataset.s=s; b.textContent=s; b.onclick=function(){ this.classList.toggle('active'); }; grid.appendChild(b); } }); }); }
   if(openDraft) openDraft.id = d.id;
 }
-function deleteDraft(id){ const d = (data.drafts||[]).find(x=>x.id===id); if(d) trashRecord('drafts', d, (DRAFT_KINDS[d.kind] ? DRAFT_KINDS[d.kind].name+': ' : '')+d.label); data.drafts =(data.drafts||[]).filter(d=>d.id!==id); markDeleted(id); save(false); render(); }
+function deleteDraft(id){ const d = (data.drafts||[]).find(x=>x.id===id); if(d) trashRecord('drafts', d, recLabel('drafts', d)); data.drafts =(data.drafts||[]).filter(d=>d.id!==id); markDeleted(id); save(false); render(); }
 function draftStrip(section){
   const ds = (data.drafts||[]).filter(d => d.petId===data.activePetId && DRAFT_KINDS[d.kind] && DRAFT_KINDS[d.kind].section===section);
   if(!ds.length || !canManage()) return '';
@@ -946,6 +950,53 @@ function pruneAged(){
   data.drafts = (data.drafts||[]).filter(d => d && d.savedAt && now-d.savedAt < max);
 }
 const TRASH_NAMES = { logs:'activity', vetVisits:'vet visit', grooming:'grooming', meds:'medication', records:'record', illnesses:'illness', inventory:'supply', contacts:'contact', journal:'journal entry', customEvents:'event', drafts:'draft' };
+// Short human label for a record, shared by the Recently deleted bin and the sync-conflict log.
+function recLabel(coll, r){
+  if(!r) return '';
+  switch(coll){
+    case 'drafts': return (DRAFT_KINDS[r.kind] ? DRAFT_KINDS[r.kind].name+': ' : '')+(r.label||'');
+    case 'vetVisits': return (r.reason||'visit')+' · '+fmtDate(r.date);
+    case 'grooming': return fmtDate(r.date);
+    case 'meds': return r.name||'';
+    case 'records': return [r.type,r.name].filter(Boolean).join(' · ');
+    case 'illnesses': return r.diagnosis||(r.symptoms||[]).slice(0,2).join(', ');
+    case 'inventory': return (r.brand?r.brand+' ':'')+(r.name||'');
+    case 'contacts': return r.name||r.org||'';
+    case 'logs': return (logSummary(r)||'').replace(/<[^>]+>/g,'');
+    case 'customEvents': return r.title||'';
+    case 'journal': return ((JOURNAL_KINDS[r.kind] ? JOURNAL_KINDS[r.kind].label+': ' : '')+(r.title||r.text||'')).slice(0,60);
+    case 'pets': return r.name||'';
+    case 'trash': return r.label||'';
+  }
+  return '';
+}
+// ── Sync conflict log ──
+// A same-id merge that replaces this page's copy with a strictly newer one from elsewhere only
+// discards a LOCAL edit when that id is still in unsyncedEdits; otherwise it is routine
+// propagation and stays silent. auditLog is excluded: entries are append-only and never
+// replaced, and logging about them would feed the log back into itself.
+const CONFLICT_LOG_MAX = 10; // entries per merge run; the rest collapse into one "+N more" line
+function noteConflict(found, coll, discarded, winner){
+  if(coll === 'auditLog' || !discarded || !discarded.id || !unsyncedEdits.has(discarded.id)) return;
+  const dm = recMod(discarded), wm = recMod(winner);
+  if(!(dm > 0) || wm === dm) return;
+  if(found.some(c => c.discarded.id === discarded.id)) return;
+  found.push({ coll, discarded, winner });
+}
+// Writes one audit entry per conflicted record (capped), then forgets those ids: their local
+// version is gone, so a later replacement can't discard it again. Caller persists. Returns the count.
+function logConflicts(found, from){
+  if(!found || !found.length) return 0;
+  from = from || 'another device';
+  found.slice(0, CONFLICT_LOG_MAX).forEach(c => {
+    let label = ''; try { label = recLabel(c.coll, c.discarded); } catch(e){ label = ''; }
+    const name = TRASH_NAMES[c.coll] || ({ pets:'dog', trash:'deleted item' })[c.coll] || c.coll;
+    logChange('conflict', name, (label || 'Untitled')+' — your edit from '+fmtDateTime(recMod(c.discarded))+' was replaced by a newer edit from '+from+' ('+fmtDateTime(recMod(c.winner))+')');
+  });
+  if(found.length > CONFLICT_LOG_MAX) logChange('conflict', 'sync', '+'+(found.length - CONFLICT_LOG_MAX)+' more of your edits were replaced by newer ones from '+from);
+  found.forEach(c => unsyncedEdits.delete(c.discarded.id));
+  return found.length;
+}
 function trashGate(entry){ return entry.coll==='logs' ? denyLog() : denyManage(); }
 function restoreTrash(id){
   const entry = (data.trash||[]).find(t=>t.id===id); if(!entry || trashGate(entry)) return;
@@ -1003,23 +1054,31 @@ async function loadFromFirestore(quiet){
         // or another owner's data) replaces outright.
         const prev = sharedLoadedUid === uid ? data : null;
         data = Object.assign(JSON.parse(JSON.stringify(DATA_DEFAULTS)), d);
+        let conflicts = 0;
         if(prev){
           const tomb = Object.assign({}, d.deleted||{}, prev.deleted||{});
           data.deleted = tomb;
+          const found = [];
           SYNC_COLLECTIONS.forEach(k => {
             const prevById = new Map((prev[k]||[]).filter(x => x && x.id).map(x => [x.id, x]));
-            const remote = (data[k]||[]).filter(r => r && !tomb[r.id]).map(r => prevById.has(r.id) ? newerRec(r, prevById.get(r.id)) : r);
+            const remote = (data[k]||[]).filter(r => r && !tomb[r.id]).map(r => {
+              const loc = prevById.get(r.id); if(!loc) return r;
+              const win = newerRec(r, loc); if(win === r) noteConflict(found, k, loc, r);
+              return win;
+            });
             const remoteIds = new Set(remote.map(r=>r.id));
             const localOnly = (prev[k]||[]).filter(x => x && x.id && !remoteIds.has(x.id) && !tomb[x.id]);
             data[k] = [...remote, ...localOnly];
           });
           if(prev.activePetId && data.pets.some(p=>p.id===prev.activePetId)) data.activePetId = prev.activePetId;
+          conflicts = logConflicts(found);
         }
         sharedLoadedUid = uid;
         sharedOwnerName = d.ownerName || '';
         if(!data.activePetId && data.pets[0]) data.activePetId = data.pets[0].id;
         seedWalkBadges();
         render();
+        if(conflicts){ setCloudDirty(true); saveToFirestore(); } // the conflict entries live in the owner's doc; shared mode keeps no local copy
         if(!quiet) showToast('✅ Opened '+(sharedOwnerName?sharedOwnerName+'’s':'shared')+' dogs ('+(SHARE_ACCESS_LABEL[sharedAccess]||'access')+')');
         return;
       }
@@ -1030,11 +1089,12 @@ async function loadFromFirestore(quiet){
       // there, so this device is marked dirty to push its copy back.
       const tomb = mergeTombstones(d.deleted);
       let pulled = 0, keptNewer = 0; // records the cloud had that this device didn't; local copies newer than the cloud's
+      const found = [];
       SYNC_COLLECTIONS.forEach(k => {
         const localById = new Map((data[k]||[]).filter(x => x && x.id).map(x => [x.id, x]));
         const remote = (d[k] || []).filter(r => r && !tomb[r.id]).map(r => {
           const loc = localById.get(r.id); if(!loc) return r;
-          const win = newerRec(r, loc); if(win === loc) keptNewer++;
+          const win = newerRec(r, loc); if(win === loc) keptNewer++; else noteConflict(found, k, loc, r);
           return win;
         });
         const remoteIds = new Set(remote.map(r=>r.id)), localIds = new Set((data[k]||[]).map(x=>x.id));
@@ -1042,7 +1102,8 @@ async function loadFromFirestore(quiet){
         const localOnly = (data[k]||[]).filter(x => !remoteIds.has(x.id) && !tomb[x.id]);
         data[k] = [...remote, ...localOnly];
       });
-      if(keptNewer) setCloudDirty(true);
+      const conflicts = logConflicts(found);
+      if(keptNewer || conflicts) setCloudDirty(true);
       pruneAged();
       data.gcalEvents = Object.assign({}, d.gcalEvents||{}, data.gcalEvents||{});
       data.settings = Object.assign({}, d.settings||{}, data.settings||{});
@@ -1055,7 +1116,7 @@ async function loadFromFirestore(quiet){
       // so every device derives the same result, and stamping them would make each device's
       // migrated copy "newer" in turn and churn records across devices.
       backfillVetContacts(); migrateFeedItems(); migrateMedDoses(); migrateMedDosesFromAudit(); migrateMeasurements(); seedWalkBadges(); saveLocal(); render();
-      if(keptNewer) saveToFirestore(); // put this device's newer copies back in the cloud now
+      if(keptNewer || conflicts) saveToFirestore(); // put this device's newer copies (and any conflict entries) in the cloud now
       if(!quiet) showToast('✅ Synced from cloud');
       else if(pulled) showToast('⬇️ Synced '+pulled+' item'+(pulled===1?'':'s')+' from your other devices');
     } else if(shared){
@@ -1108,18 +1169,22 @@ async function saveToFirestore(){
           // Tombstones both ways: remote deletes remove our local copy; our deletes
           // stop remote copies from being "rescued" back in.
           const tomb = mergeTombstones(remote.deleted);
+          const found = [];
           SYNC_COLLECTIONS.forEach(k => {
             if((data[k]||[]).some(x => x && tomb[x.id])) data[k] = data[k].filter(x => !tomb[x.id]);
             // Same id on both sides: a strictly newer remote copy replaces ours (an edit made on
             // another device since this one last pulled); otherwise ours wins as before.
             const remoteById = new Map((remote[k]||[]).filter(x => x && x.id && !tomb[x.id]).map(x => [x.id, x]));
             let newer = 0;
-            const merged = (data[k]||[]).map(x => { const r = x && remoteById.get(x.id); if(r && recMod(r) > recMod(x)){ newer++; return r; } return x; });
+            const merged = (data[k]||[]).map(x => { const r = x && remoteById.get(x.id); if(r && recMod(r) > recMod(x)){ newer++; noteConflict(found, k, x, r); return r; } return x; });
             if(newer){ data[k] = merged; rescued += newer; }
             const localIds = new Set((data[k]||[]).map(x=>x.id));
             const remoteOnly = (remote[k]||[]).filter(x => x && x.id && !localIds.has(x.id) && !tomb[x.id]);
             if(remoteOnly.length){ data[k] = [...(data[k]||[]), ...remoteOnly]; rescued += remoteOnly.length; }
           });
+          // Logged before the payload is built so the entries ride this write; marked dirty so a
+          // failed write still replays them.
+          if(logConflicts(found)) setCloudDirty(true);
           pruneAged();
           data.gcalEvents = Object.assign({}, remote.gcalEvents||{}, data.gcalEvents||{});
         }
@@ -1129,7 +1194,13 @@ async function saveToFirestore(){
     const payload = { ...data, updatedAt: firebase.firestore.FieldValue.serverTimestamp() };
     if(!sharedOwnerUid) payload.ownerName = currentUser.displayName || currentUser.email || '';
     await Promise.race([ref.set(payload), timeout(25000)]);
-    if(dirtyGen === genAtBuild) setCloudDirty(false); // confirmed, and nothing changed after this payload was built
+    if(dirtyGen === genAtBuild){
+      setCloudDirty(false); // confirmed, and nothing changed after this payload was built
+      // Every edit stamped so far is in the cloud now. When the gen moved, the map is kept whole:
+      // later edits aren't in this payload, and the ones that were stay listed too (they can only
+      // cause a rare false conflict entry, never a missed one).
+      unsyncedEdits.clear();
+    }
     if(rescued){ saveLocal(); render(); }
     if(cloudSaveOk !== true){ cloudSaveOk = true; if(currentView==='today') render(); }
   } catch(e){
@@ -1266,12 +1337,13 @@ function mergeFromLocalStorage(){
   let adopted = 0;
   if(stored && typeof stored === 'object'){
     const tomb = mergeTombstones(stored.deleted);
+    const found = [];
     SYNC_COLLECTIONS.forEach(k => {
       const src = Array.isArray(stored[k]) ? stored[k] : []; if(!src.length) return;
       let mem = Array.isArray(data[k]) ? data[k] : [];
       const srcById = new Map(src.filter(x => x && x.id).map(x => [x.id, x]));
       let replaced = 0;
-      mem = mem.map(x => { const s = x && x.id && !tomb[x.id] ? srcById.get(x.id) : null; if(s && recMod(s) > recMod(x)){ replaced++; return JSON.parse(JSON.stringify(s)); } return x; });
+      mem = mem.map(x => { const s = x && x.id && !tomb[x.id] ? srcById.get(x.id) : null; if(s && recMod(s) > recMod(x)){ replaced++; noteConflict(found, k, x, s); return JSON.parse(JSON.stringify(s)); } return x; });
       if(replaced){ data[k] = mem; adopted += replaced; }
       const ids = new Set(mem.map(x => x && x.id));
       let add = src.filter(x => x && x.id && !ids.has(x.id) && !tomb[x.id]);
@@ -1283,6 +1355,9 @@ function mergeFromLocalStorage(){
       data[k] = mem.concat(JSON.parse(JSON.stringify(add))); adopted += add.length;
       if(k === 'auditLog') data.auditLog = data.auditLog.sort((a,b) => String(b.ts||'').localeCompare(String(a.ts||''))).slice(0, 500);
     });
+    // The stored copy came from another open page of this app on this device, not from the cloud.
+    // A conflict always comes with a replacement, so `adopted` is non-zero and the dirty flag set below carries the entries to the cloud.
+    logConflicts(found, 'another open copy of PawPrints on this device');
     if(adopted) pruneAged();
   }
   adopted += reconcileJournal();
@@ -1368,7 +1443,7 @@ function logChange(action, entity, detail){
   data.auditLog.unshift(touchRec({ id:genId(), ts:new Date().toISOString(), action, entity, detail:detail||'', by:actor(), uid: currentUser ? currentUser.uid : null })); // append-only: stamped at creation, never edited
   if(data.auditLog.length > 500) data.auditLog = data.auditLog.slice(0, 500);
 }
-const AUDIT_ICON = { added:'➕', edited:'✏️', deleted:'🗑️', logged:'📝', restored:'♻️', cleared:'🧹', marked:'✅', sent:'📧' };
+const AUDIT_ICON = { added:'➕', edited:'✏️', deleted:'🗑️', logged:'📝', restored:'♻️', cleared:'🧹', marked:'✅', sent:'📧', conflict:'⚠️' };
 let historyReturnView = 'today';
 function openHistory(){ historyReturnView = (currentView && currentView !== 'history') ? currentView : 'today'; switchView('history'); }
 let activityReturnView = 'today';
@@ -1401,6 +1476,7 @@ function renderHistoryPage(){
     + '</div>';
   if(!log.length) return header + '<div class="card empty"><div class="ico">🕘</div><p style="color:var(--text-secondary)">No history yet. Every change — adding a dog, logging activity, editing or deleting records — will show up here with a timestamp and who made it.</p></div>';
   let rows = '', lastDate = '';
+  if(log.slice(0,500).some(e => e && e.action === 'conflict')) rows += '<p style="font-size:12px;color:var(--text-secondary);margin-bottom:4px">Entries marked ⚠️ are sync conflicts — an edit from one device was replaced by a newer one from another.</p>';
   log.slice(0,500).forEach(e => {
     const d = (e.ts||'').slice(0,10);
     if(d !== lastDate){ rows += '<div style="font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--text-secondary);margin:14px 0 6px;font-weight:600">'+fmtDate(e.ts)+'</div>'; lastDate = d; }
@@ -1421,9 +1497,9 @@ function exportHistoryCSV(){
   showToast('📄 History CSV saved');
 }
 // Entity deletes (with audit logging) — used by the edit modals.
-function deleteVet(id){ if(denyManage()) return; const v=data.vetVisits.find(x=>x.id===id); if(v) trashRecord('vetVisits', v, (v.reason||'visit')+' · '+fmtDate(v.date)); data.vetVisits=data.vetVisits.filter(x=>x.id!==id); markDeleted(id); if(v) logChange('deleted','vet visit',(v.reason||'visit')+' · '+fmtDate(v.date)); closeModal(); save(); showToast('🗑️ Deleted'); }
-function deleteGroom(id){ if(denyManage()) return; const g=data.grooming.find(x=>x.id===id); if(g) trashRecord('grooming', g, fmtDate(g.date)); data.grooming=data.grooming.filter(x=>x.id!==id); markDeleted(id); if(g) logChange('deleted','grooming',fmtDate(g.date)); closeModal(); save(); showToast('🗑️ Deleted'); }
-function deleteMed(id){ if(denyManage()) return; const m=data.meds.find(x=>x.id===id); if(m) trashRecord('meds', m, m.name||''); data.meds=data.meds.filter(x=>x.id!==id); markDeleted(id); if(m) logChange('deleted','medication',m.name||''); closeModal(); save(); showToast('🗑️ Deleted'); }
+function deleteVet(id){ if(denyManage()) return; const v=data.vetVisits.find(x=>x.id===id); if(v) trashRecord('vetVisits', v, recLabel('vetVisits', v)); data.vetVisits=data.vetVisits.filter(x=>x.id!==id); markDeleted(id); if(v) logChange('deleted','vet visit',(v.reason||'visit')+' · '+fmtDate(v.date)); closeModal(); save(); showToast('🗑️ Deleted'); }
+function deleteGroom(id){ if(denyManage()) return; const g=data.grooming.find(x=>x.id===id); if(g) trashRecord('grooming', g, recLabel('grooming', g)); data.grooming=data.grooming.filter(x=>x.id!==id); markDeleted(id); if(g) logChange('deleted','grooming',fmtDate(g.date)); closeModal(); save(); showToast('🗑️ Deleted'); }
+function deleteMed(id){ if(denyManage()) return; const m=data.meds.find(x=>x.id===id); if(m) trashRecord('meds', m, recLabel('meds', m)); data.meds=data.meds.filter(x=>x.id!==id); markDeleted(id); if(m) logChange('deleted','medication',m.name||''); closeModal(); save(); showToast('🗑️ Deleted'); }
 
 // ── Medical records (vaccinations, surgeries, tests, etc.) ─────────
 function toggleRecordSort(){ recordSortAsc = !recordSortAsc; render(); }
@@ -1521,10 +1597,10 @@ function saveRecord(id){
   gcalPushOrQueue();
 }
 
-function deleteRecord(id){ if(denyManage()) return; const r=data.records.find(x=>x.id===id); if(r) trashRecord('records', r, [r.type,r.name].filter(Boolean).join(' · ')); data.records=data.records.filter(x=>x.id!==id); markDeleted(id); if(r) logChange('deleted','record',[r.type,r.name].filter(Boolean).join(' · ')); closeModal(); save(); showToast('🗑️ Deleted'); }
-function deleteIllness(id){ if(denyManage()) return; const e=data.illnesses.find(x=>x.id===id); if(e) trashRecord('illnesses', e, e.diagnosis||(e.symptoms||[]).slice(0,2).join(', ')); data.illnesses=data.illnesses.filter(x=>x.id!==id); markDeleted(id); if(e) logChange('deleted','illness',e.diagnosis||(e.symptoms||[]).slice(0,2).join(', ')); closeModal(); save(); showToast('🗑️ Deleted'); }
-function deleteInv(id){ if(denyManage()) return; const it=data.inventory.find(x=>x.id===id); if(it) trashRecord('inventory', it, (it.brand?it.brand+' ':'')+(it.name||'')); data.inventory=data.inventory.filter(x=>x.id!==id); markDeleted(id); if(it) logChange('deleted','supply',(it.brand?it.brand+' ':'')+(it.name||'')); closeModal(); save(); showToast('🗑️ Deleted'); }
-function deleteContact(id){ if(denyManage()) return; const c=data.contacts.find(x=>x.id===id); if(c) trashRecord('contacts', c, c.name||c.org||''); data.contacts=data.contacts.filter(x=>x.id!==id); markDeleted(id); if(c) logChange('deleted','contact',c.name||c.org||''); closeModal(); save(); showToast('🗑️ Deleted'); }
+function deleteRecord(id){ if(denyManage()) return; const r=data.records.find(x=>x.id===id); if(r) trashRecord('records', r, recLabel('records', r)); data.records=data.records.filter(x=>x.id!==id); markDeleted(id); if(r) logChange('deleted','record',[r.type,r.name].filter(Boolean).join(' · ')); closeModal(); save(); showToast('🗑️ Deleted'); }
+function deleteIllness(id){ if(denyManage()) return; const e=data.illnesses.find(x=>x.id===id); if(e) trashRecord('illnesses', e, recLabel('illnesses', e)); data.illnesses=data.illnesses.filter(x=>x.id!==id); markDeleted(id); if(e) logChange('deleted','illness',e.diagnosis||(e.symptoms||[]).slice(0,2).join(', ')); closeModal(); save(); showToast('🗑️ Deleted'); }
+function deleteInv(id){ if(denyManage()) return; const it=data.inventory.find(x=>x.id===id); if(it) trashRecord('inventory', it, recLabel('inventory', it)); data.inventory=data.inventory.filter(x=>x.id!==id); markDeleted(id); if(it) logChange('deleted','supply',(it.brand?it.brand+' ':'')+(it.name||'')); closeModal(); save(); showToast('🗑️ Deleted'); }
+function deleteContact(id){ if(denyManage()) return; const c=data.contacts.find(x=>x.id===id); if(c) trashRecord('contacts', c, recLabel('contacts', c)); data.contacts=data.contacts.filter(x=>x.id!==id); markDeleted(id); if(c) logChange('deleted','contact',c.name||c.org||''); closeModal(); save(); showToast('🗑️ Deleted'); }
 
 // Settings is a full page (view-settings). The gear + other callers just navigate to it.
 function settingsModal(){ switchView('settings'); }
@@ -2375,7 +2451,7 @@ function addLog(entry){
   if(typeof queueActivitySync==='function') queueActivitySync();
   return rec.id;
 }
-function delLog(id){ if(denyLog()) return; const l = data.logs.find(x=>x.id===id); if(l) trashRecord('logs', l, (logSummary(l)||'').replace(/<[^>]+>/g,'')); data.logs =data.logs.filter(x=>x.id!==id); markDeleted(id); if(l) logChange('deleted', LOG_ENTITY[l.type]||'activity', (logSummary(l)||'').replace(/<[^>]+>/g,'')); if(l && l.type==='med') recomputeMedLastGiven(l.medId); if(l && l.type==='measure') recomputeMeasurements(l.petId); save(); queueActivitySync(); }
+function delLog(id){ if(denyLog()) return; const l = data.logs.find(x=>x.id===id); if(l) trashRecord('logs', l, recLabel('logs', l)); data.logs =data.logs.filter(x=>x.id!==id); markDeleted(id); if(l) logChange('deleted', LOG_ENTITY[l.type]||'activity', (logSummary(l)||'').replace(/<[^>]+>/g,'')); if(l && l.type==='med') recomputeMedLastGiven(l.medId); if(l && l.type==='measure') recomputeMeasurements(l.petId); save(); queueActivitySync(); }
 
 // Quick buttons
 function quickWater(){
@@ -4085,7 +4161,7 @@ function saveEvent(id){
 function deleteEvent(id){
   if(denyManage()) return;
   const e = (data.customEvents||[]).find(x=>x.id===id);
-  if(e) trashRecord('customEvents', e, e.title||'');
+  if(e) trashRecord('customEvents', e, recLabel('customEvents', e));
   data.customEvents = (data.customEvents||[]).filter(x=>x.id!==id);
   markDeleted(id);
   if(e) logChange('deleted','reminder', e.title||'');
@@ -4971,7 +5047,7 @@ function saveNote(id){
 function deleteNote(id){
   if(denyManage()) return;
   const n = (data.journal||[]).find(x=>x.id===id);
-  if(n) trashRecord('journal', n, ((JOURNAL_KINDS[n.kind] ? JOURNAL_KINDS[n.kind].label+': ' : '')+(n.title||n.text||'')).slice(0,60));
+  if(n) trashRecord('journal', n, recLabel('journal', n));
   data.journal = (data.journal||[]).filter(x=>x.id!==id);
   markDeleted(id);
   logChange('deleted','note','');
