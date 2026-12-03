@@ -587,8 +587,8 @@ collections:
               - label: "Platform"
                 name: "platform"
                 widget: "select"
-                options: ["Instagram", "Letterboxd", "IMDb", "Actors Access", "Email"]
-                hint: "Only these five have icons; other names will render without an icon."
+                options: ["Instagram", "Letterboxd", "IMDb", "Actors Access", "BroadwayWorld", "Email"]
+                hint: "Only these six have icons; other names will render without an icon."
               - { label: "URL", name: "url", widget: "string" }
 
       - file: "acting/data/reel.yml"

@@ -1,6 +1,6 @@
 # Social pills in the profile block.
 # Platform names map 1:1 to SVG icons in index.html — supported set:
-# Instagram, Letterboxd, IMDb, Actors Access, Email.
+# Instagram, Letterboxd, IMDb, Actors Access, BroadwayWorld, Email.
 # Adding a different platform name will show no icon (just a circle).
 
 entries:
@@ -12,5 +12,7 @@ entries:
     url: "https://www.imdb.com/name/nm16283183/"
   - platform: "Actors Access"
     url: "https://resumes.actorsaccess.com/frankrizzo"
+  - platform: "BroadwayWorld"
+    url: "https://www.broadwayworld.com/people/frank-l-rizzo/"
   - platform: "Email"
     url: "mailto:frank@rizzo.cc"

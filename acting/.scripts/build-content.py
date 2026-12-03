@@ -110,7 +110,7 @@ DATA = ROOT / "data"
 # Single source of truth for the version chip displayed in the footer.
 # Bump this when you release a new version of the site (and add the
 # matching ### v0.X.Y entry to README.md changelog).
-SITE_VERSION = "v0.17.0"
+SITE_VERSION = "v0.18.0"
 
 
 # ---------- helpers ----------
@@ -1229,8 +1229,10 @@ SOCIAL_ICONS = {
     # Boxed wordmarks: the border rect is inset to x=2.5..21.5 and the
     # label uses textLength so 4-char "IMDb" is scaled to fit instead of
     # overflowing past the right border (the old font-size=7 clipped the b).
+    # BWW is BroadwayWorld's own short form for itself.
     "IMDb": '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6.5" width="19" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><text x="12" y="14.9" text-anchor="middle" textLength="14" lengthAdjust="spacingAndGlyphs" font-size="7" font-weight="900" fill="currentColor" font-family="Montserrat, sans-serif">IMDb</text></svg>',
     "Actors Access": '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6.5" width="19" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><text x="12" y="15" text-anchor="middle" textLength="9" lengthAdjust="spacingAndGlyphs" font-size="8" font-weight="900" fill="currentColor" font-family="Montserrat, sans-serif">AA</text></svg>',
+    "BroadwayWorld": '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6.5" width="19" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><text x="12" y="14.9" text-anchor="middle" textLength="13" lengthAdjust="spacingAndGlyphs" font-size="7" font-weight="900" fill="currentColor" font-family="Montserrat, sans-serif">BWW</text></svg>',
     "Email": '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="m3 6.5 9 6 9-6"/></svg>',
 }
 

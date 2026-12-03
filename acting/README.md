@@ -10,6 +10,15 @@ for agents). All are regenerated from `data/*.yml` by
 
 ## Changelog
 
+### v0.18.0 - 2026-12-03
+
+A BroadwayWorld link joins the row of round icon links next to the bio,
+between Actors Access and Email, with its own boxed BWW mark in the same
+style as the IMDb and Actors Access icons. BroadwayWorld is where theater
+credits are listed, so casting people who look there first now have one
+click to the profile. It is also a platform choice in the CMS (Contact,
+Socials, Reel > Socials), so the link can be changed or removed there.
+
 ### v0.17.0 - 2026-11-12
 
 An accessibility and phone pass, from an audit of the three pages.
