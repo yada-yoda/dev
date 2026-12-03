@@ -2286,3 +2286,57 @@ any financial data or features are built.
 | 7 | Reports & calendar ✅ |
 | 8 | Import / export ✅ |
 | 9 | Polish, security review → v1.0.0 ✅ |
+
+### Planned: Cost creep report (your own inflation rate)
+
+A Reports panel that answers "what is this service doing to me over time, and
+is it worse than inflation?". Netflix at $7.99 three years ago and $10.99 now is
+a 11.2% a year rise; US inflation over the same stretch was not. Seeing those two
+lines together is the point of the feature.
+
+**Already in place**
+
+- Every bill keeps a `priceHistory` of `{date, amount}`, appended automatically
+  whenever its amount changes, with a seeded baseline for bills that predate it.
+- Bills & Subscriptions already charts **one** bill's price history, with a trend
+  summary (number of increases, when it last rose, change since the first point).
+- Reports is a panel system, so a new view drops in beside the existing ones.
+- `clover-fomc.yml` is the working precedent for reference data that keeps itself
+  current: a monthly GitHub Action parses the official source, commits only when
+  the values actually change, refuses to write anything that fails validation, and
+  the app falls back to the last good file. No server of ours, and no Claude.
+
+**What this needs**
+
+1. **Editable price history, first.** Today a price point can only be created by
+   changing the amount, and it is stamped with today's date. There is no way to
+   say "it was $7.99 in 2023". Until past prices can be entered, every chart
+   starts the day the bill was added, so the Netflix example cannot be drawn.
+   This is the blocker, and it is worth doing on its own even without the report.
+2. **A comparison view**, rather than one bill at a time: every service on one
+   chart, indexed to its own starting price so a $9 service and a $200 one are
+   comparable, with month and year views.
+3. **A rate per service**, annualised from first to latest price (CAGR, not a
+   naive total), so services can be ranked by how fast they climb.
+4. **US CPI alongside**, as a reference line and a per-year figure.
+
+**Open decisions**
+
+- *Which inflation number.* Headline CPI-U (all items) is what people mean by
+  "inflation" and is one series. CPI by category (streaming sits under cable and
+  satellite service) is a far more honest comparison for a given bill, but it is
+  several series and a mapping from each Clover category. Headline first is the
+  smaller, clearer build.
+- *Where the number comes from.* The BLS publishes CPI openly. Their v1 API needs
+  no key, which matters: a keyless source keeps this a plain scheduled job with no
+  secret to store or rotate. Parsing the published table, the way the FOMC job
+  parses the Fed calendar, is the fallback.
+- *How often.* CPI is monthly, but a yearly figure is what pairs with "this bill
+  rose 11% in 2024". A monthly refresh matches the FOMC job and is more than
+  enough; the data file carries both the annual averages and the latest month.
+
+**Honest limit:** the quality of this report is the quality of the price history
+behind it. Bills added recently will show a short line, and a service whose old
+prices are never entered will show no trend at all. The report should say that
+plainly on screen rather than implying a flat line means a frozen price.
+
