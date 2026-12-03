@@ -18,6 +18,8 @@ style as the IMDb and Actors Access icons. BroadwayWorld is where theater
 credits are listed, so casting people who look there first now have one
 click to the profile. It is also a platform choice in the CMS (Contact,
 Socials, Reel > Socials), so the link can be changed or removed there.
+On phones the headshot thumbnails and the PDF tile now share one row
+instead of leaving the PDF tile on a line of its own.
 
 ### v0.17.0 - 2026-11-12
 

@@ -444,7 +444,8 @@ def gen_print_headshot(headshots):
 
 
 def gen_headshot_gallery(headshots):
-    """65px thumbnail row. Each button carries data-src, which the gallery
+    """Thumbnail row, 65px tiles that shrink to fit one line on phones
+    (never below 44px). Each button carries data-src, which the gallery
     JS swaps into the main headshot. First entry starts active."""
     entries = headshots.get("entries") or []
     if not entries:
@@ -486,8 +487,11 @@ def gen_headshot_gallery(headshots):
             '            <span>PDF</span>\n'
             '          </a>'
         )
+    # --n is the number of tiles actually emitted (looks plus PDF tiles);
+    # the CSS divides the row width by it so every tile shrinks together
+    # on narrow phones instead of wrapping one tile onto a second line.
     return (
-        '\n        <div class="headshot-gallery" aria-label="Headshot gallery">\n'
+        f'\n        <div class="headshot-gallery" style="--n:{len(buttons)}" aria-label="Headshot gallery">\n'
         + "\n".join(buttons)
         + "\n        </div>\n        "
     )
