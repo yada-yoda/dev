@@ -304,7 +304,7 @@ input[type="date"]::-webkit-date-and-time-value,input[type="time"]::-webkit-date
 // ═══════════════════════════════════════════════
 // VERSION
 // ═══════════════════════════════════════════════
-const APP_VERSION = 'v0.97.0';
+const APP_VERSION = 'v0.98.0';
 // Google Analytics 4 measurement ID for PawPrints. Paste the dedicated property's
 // "G-XXXXXXXXXX" id here to turn analytics on; empty = analytics fully off. Tracking is
 // anonymous (anonymize_ip, no personal data) and is skipped entirely in demo mode.
@@ -624,6 +624,16 @@ const fmtDateTime = (d) => d ? new Date(d).toLocaleString('en-US', { month:'shor
 const fmtTime = (d) => d ? new Date(d).toLocaleTimeString('en-US', { hour:'numeric', minute:'2-digit' }) : '—';
 // "14:30" → "2:30 PM" (for time-only fields like appointment time)
 function fmtClock(t){ if(!t) return ''; const parts = String(t).split(':'); const h = parseInt(parts[0],10), m = parseInt(parts[1]||'0',10); if(isNaN(h)) return t; const ap = h>=12?'PM':'AM'; return (((h+11)%12)+1)+':'+String(isNaN(m)?0:m).padStart(2,'0')+' '+ap; }
+// 'HH:MM' -> minutes since midnight, or null when it isn't a clock time.
+function clockMin(t){ const m = /^(\d{1,2}):(\d{2})/.exec(String(t||'')); if(!m) return null; const h = +m[1], mm = +m[2]; return (h < 24 && mm < 60) ? h*60 + mm : null; }
+// Grooming visit length in minutes: drop-off time to pick-up time on the same day. Null when any
+// piece is missing or pick-up isn't after drop-off; an overnight stay is never guessed.
+function groomDuration(g){
+  if(!g || !g.date) return null;
+  const a = clockMin(g.time), b = clockMin(g.pickupTime);
+  return (a === null || b === null || b <= a) ? null : b - a;
+}
+function fmtDurMin(min){ if(!min) return ''; const h = Math.floor(min/60), m = min % 60; return h ? (h+'h'+(m?' '+m+'m':'')) : m+'m'; }
 // Time zone — logged times are wall-clock; this labels them (on PDFs, exports) and sets the
 // Google Calendar event zone. Defaults to Central (Chicago) until changed in Settings.
 const TIMEZONES = [
@@ -2042,7 +2052,7 @@ async function exportXLSX(){
   add('Activity', ['Dog','Type','When','Detail','Notes'],
     data.logs.filter(l=>l.dateTime).sort((a,b)=>new Date(b.dateTime)-new Date(a.dateTime)).map(l => [nm(l.petId), ({feed:'Feeding',water:'Water',potty:'Potty',walk:'Walk',weight:'Weight',med:'Medication',measure:'Measurements'})[l.type]||l.type, fmtDateTime(l.dateTime), (logSummary(l)||'').replace(/<[^>]+>/g,''), clean(l.notes)]));
   add('Vet Visits', ['Dog','Date','Time','Reason','Vet','Clinic','Address','Weight','Cost','Line items','Paid by','Payment','Card','Follow-up','Notes'], data.vetVisits.map(v => [nm(v.petId),v.date,(v.time?fmtClock(v.time):''),v.reason,v.vet,v.clinic,fullAddr(v),v.weight,v.cost,((v.lineItems||[]).map(lineItemStr).join('; ')),v.paidBy,v.payMethod,(((v.payMethod==='Credit card'||v.payMethod==='Debit card')&&v.ccLast4)?((v.ccBrand?v.ccBrand+' ':'')+'••'+v.ccLast4):''),(v.followUpDate?fmtDate(v.followUpDate)+(v.followUpTime?' '+fmtClock(v.followUpTime):''):''),v.notes].map(clean)));
-  add('Grooming', ['Dog','Date','Time','Services','Groomer','Phone','Address','Cost','Line items','Paid by','Payment','Card','Next due','Notes'], data.grooming.map(g => [nm(g.petId),g.date,(g.time?fmtClock(g.time):''),(g.services||[]).join(', '),g.groomer,(g.phone||''),fullAddr(g),g.cost,((g.lineItems||[]).map(lineItemStr).join('; ')),g.paidBy,g.payMethod,(((g.payMethod==='Credit card'||g.payMethod==='Debit card')&&g.ccLast4)?((g.ccBrand?g.ccBrand+' ':'')+'••'+g.ccLast4):''),g.nextDueDate,g.notes].map(clean)));
+  add('Grooming', ['Dog','Date','Time','Picked up','Duration','Services','Groomer','Phone','Address','Cost','Line items','Paid by','Payment','Card','Next due','Notes'], data.grooming.map(g => [nm(g.petId),g.date,(g.time?fmtClock(g.time):''),(g.pickupTime?fmtClock(g.pickupTime):''),fmtDurMin(groomDuration(g)),(g.services||[]).join(', '),g.groomer,(g.phone||''),fullAddr(g),g.cost,((g.lineItems||[]).map(lineItemStr).join('; ')),g.paidBy,g.payMethod,(((g.payMethod==='Credit card'||g.payMethod==='Debit card')&&g.ccLast4)?((g.ccBrand?g.ccBrand+' ':'')+'••'+g.ccLast4):''),g.nextDueDate,g.notes].map(clean)));
   add('Meds', ['Dog','Name','Type','Dose','Given by','Every (days)','Last given','Time','Next due','Record #','Notes'], data.meds.map(m => [nm(m.petId),m.name,m.kind,(m.dose||''),(m.givenBy||''),(num(m.intervalDays)>0?m.intervalDays:(medAsNeeded(m)?'As needed':'')),m.lastGiven,(m.time?fmtClock(m.time):''),(medAsNeeded(m)?'As needed':medNextDue(m)),(m.recordNo||''),m.notes].map(clean)));
   add('Records', ['Dog','Type','Vaccine type','Tested for','Result','Name','Record #','Date','Time','Vet','Clinic','Address','Phone','Cost','Next due','Notes'], data.records.map(r => [nm(r.petId),r.type,(r.vaccineType||''),(r.testedFor||''),(r.result||''),r.name,(r.recordNo||''),r.date,(r.time?fmtClock(r.time):''),(r.vet||''),(r.clinic||r.provider||''),fullAddr(r),(r.phone||''),r.cost,r.nextDue,r.notes].map(clean)));
   add('Illnesses', ['Dog','Started','Recovered','Symptoms','Severity','Diagnosis','Treatment','Notes'], data.illnesses.map(e => [nm(e.petId),e.start,e.recovery,(e.symptoms||[]).join(', '),e.severity,e.diagnosis,e.treatment,e.notes].map(clean)));
@@ -2120,7 +2130,7 @@ async function exportPDF(onlyPetId){
     }), y); }
 
     const grm = recordsFor('grooming', p.id).slice().sort((a,b)=>(b.date||'').localeCompare(a.date||''));
-    if(grm.length){ y = heading('Grooming', y); y = table(['Date','Services','Groomer','Cost','Paid','Next due'], grm.map(g=>[fmtDate(g.date), (g.services||[]).join(', ')||dash, g.groomer||dash, g.cost?money(g.cost):dash, payStr(g)||dash, g.nextDueDate?fmtDate(g.nextDueDate):dash]), y); }
+    if(grm.length){ y = heading('Grooming', y); y = table(['Date','Services','Groomer','Cost','Paid','Next due'], grm.map(g=>[fmtDate(g.date)+(groomDuration(g)?'\n'+fmtDurMin(groomDuration(g)):''), (g.services||[]).join(', ')||dash, g.groomer||dash, g.cost?money(g.cost):dash, payStr(g)||dash, g.nextDueDate?fmtDate(g.nextDueDate):dash]), y); }
 
     const meds = recordsFor('meds', p.id);
     if(meds.length){ y = heading('Medications & preventatives', y); y = table(['Name','Type','Last given','Every','Next due'], meds.map(m=>[m.name||dash, m.kind||dash, m.lastGiven?fmtDate(m.lastGiven):dash, num(m.intervalDays)>0?(parseInt(m.intervalDays,10)+'d'):(medAsNeeded(m)?'As needed':dash), medNextDue(m)?fmtDate(medNextDue(m)):(medAsNeeded(m)?'As needed':dash)]), y); }
@@ -3148,8 +3158,10 @@ function groomModal(id){
   // New grooming → prefill from a saved groomer contact.
   const groomC = g ? null : (data.contacts||[]).find(c => (c.role||'').toLowerCase().indexOf('groom') > -1);
   openModal('<h3>✂️ '+(g?'Edit grooming':'Grooming')+'</h3>'
-    +'<div class="grid-2"><div><label class="label">Date</label><input class="input" type="date" id="gr-date" value="'+(g?esc(g.date):todayISO())+'"></div>'
-    +'<div><label class="label">Time (optional)'+tip('Appointment time. If set, the calendar event is timed instead of all-day. Works for past or future visits.')+'</label><input class="input" type="time" id="gr-time" value="'+(g?esc(g.time||''):'')+'"></div></div>'
+    +'<label class="label">Date</label><input class="input" type="date" id="gr-date" value="'+(g?esc(g.date):todayISO())+'">'
+    +'<div class="grid-2"><div><label class="label">Time (optional)'+tip('Appointment time. If set, the calendar event is timed instead of all-day. Works for past or future visits.')+'</label><input class="input" type="time" id="gr-time" oninput="groomPickupCheck()" value="'+(g?esc(g.time||''):'')+'"></div>'
+    +'<div><label class="label">Picked up (optional)'+tip('When you picked the dog up — gives the visit a duration and blocks out the real time span on Google Calendar instead of a point in time.')+'</label><input class="input" type="time" id="gr-pickup" oninput="groomPickupCheck()" value="'+(g?esc(g.pickupTime||''):'')+'"></div></div>'
+    +'<div id="gr-pickup-warn" role="status" style="display:none;background:rgba(210,153,34,.10);border:1px solid var(--warning);border-radius:10px;padding:9px 12px;margin:-4px 0 12px;font-size:13px;line-height:1.4;color:var(--text-primary);overflow-wrap:anywhere"><b style="color:var(--warning)">Pick-up is before the appointment time</b> — double-check AM/PM.</div>'
     +'<label class="label">Groomer / Salon'+(sug.groomers.length?tip('Pick a saved groomer from the list or type a new one. Choosing a saved one fills in its address.'):'')+'</label><input class="input" id="gr-by" list="gr-by-list" autocomplete="off" oninput="onGroomPick()" value="'+(g?esc(g.groomer||''):esc((groomC&&(groomC.name||groomC.org))||''))+'" placeholder="Petco / mobile groomer / at home"><datalist id="gr-by-list">'+groomerOpts+'</datalist>'+savedPick('gr-by', sug.groomers, 'Pick a saved groomer')
     +'<label class="label">Address'+(sug.addresses.length?tip('Pick a saved address or type a new one. Address + city + state become the Google Calendar event location.'):'')+'</label><input class="input" id="gr-address" list="gr-addr-list" autocomplete="off" value="'+(g?esc(g.address||''):esc((groomC&&groomC.address)||''))+'" placeholder="123 Main St"><datalist id="gr-addr-list">'+addrOpts+'</datalist>'
     +'<div class="grid-3"><div><label class="label">City</label><input class="input" id="gr-city" value="'+(g?esc(g.city||''):esc((groomC&&groomC.city)||''))+'" placeholder="City"></div>'
@@ -3172,7 +3184,14 @@ function groomModal(id){
     +(g?'<button class="btn btn-danger" onclick="deleteGroom(\''+g.id+'\')">Delete</button>':'')
     +'<button class="btn" onclick="closeModal()">Cancel</button></div>');
   ((g&&g.lineItems)||[]).forEach(li => lineAddRow('gr', li.desc, li.qty, li.amount, li.med));
-  lineRecalc('gr'); payToggle('gr'); markPlaceFilled('gr-by');
+  lineRecalc('gr'); payToggle('gr'); markPlaceFilled('gr-by'); groomPickupCheck();
+}
+// Live, never-blocking hint: a pick-up earlier than the appointment is almost always an AM/PM slip.
+// Equal times show nothing; either way the visit just gets no duration and a default calendar block.
+function groomPickupCheck(){
+  const w = document.getElementById('gr-pickup-warn'); if(!w) return;
+  const a = clockMin(fv('gr-time')), b = clockMin(fv('gr-pickup'));
+  w.style.display = (a !== null && b !== null && b < a) ? '' : 'none';
 }
 function saveGroom(id){
   if(denyManage()) return;
@@ -3184,7 +3203,7 @@ function saveGroom(id){
   if(lineItems.length){ const s = lineItemsTotal(lineItems); cost = s ? s.toFixed(2) : ''; }
   const payMethod = fv('gr-paymethod');
   const isCard = payMethod==='Credit card' || payMethod==='Debit card';
-  const f = { date:fv('gr-date'), time:fv('gr-time'), cost:cost, groomer:fv('gr-by'), address:fv('gr-address'), city:fv('gr-city'), state:fv('gr-state'), zip:fv('gr-zip'), phone:fv('gr-phone'), services, nextDueDate:fv('gr-next'), notes:fv('gr-notes'),
+  const f = { date:fv('gr-date'), time:fv('gr-time'), pickupTime:fv('gr-pickup'), cost:cost, groomer:fv('gr-by'), address:fv('gr-address'), city:fv('gr-city'), state:fv('gr-state'), zip:fv('gr-zip'), phone:fv('gr-phone'), services, nextDueDate:fv('gr-next'), notes:fv('gr-notes'),
     lineItems:lineItems, paidBy:fv('gr-paidby'), payMethod:payMethod, ccBrand:isCard?fv('gr-ccbrand'):'', ccLast4:isCard?fv('gr-cclast4'):'' };
   if(id) data.grooming = data.grooming.map(g => g.id===id ? touchRec({...g, ...f}) : g);
   else data.grooming.unshift(touchRec({ id:genId(), petId:data.activePetId, ...f }));
@@ -3851,7 +3870,7 @@ function calendarEvents(){
   const dn = p.name, ev = [];
   petArr('vetVisits').forEach(v => { if(v.date) ev.push({ key:'vet:'+v.id, date:v.date, time:v.time||'', icon:'🏥', type:'Vet', record:true, location:fullAddr(v), title:'🏥 '+dn+': '+(v.reason||'Vet visit'), desc:[v.vet&&'Vet: '+v.vet, v.clinic&&'Clinic: '+v.clinic, fullAddr(v)&&'Address: '+fullAddr(v), v.cost&&'Cost: '+money(v.cost), v.notes].filter(Boolean).join('\n'), open:"vetModal('"+v.id+"')" });
     if(v.followUpDate) ev.push({ key:'vetfollow:'+v.id, date:v.followUpDate, time:v.followUpTime||'', icon:'📌', type:'Follow-up', title:'📌 '+dn+': vet follow-up'+(v.reason?' ('+v.reason+')':''), desc:v.notes||'', open:"vetModal('"+v.id+"')" }); });
-  petArr('grooming').forEach(g => { if(g.date) ev.push({ key:'groom:'+g.id, date:g.date, time:g.time||'', icon:'✂️', type:'Grooming', record:true, location:fullAddr(g), title:'✂️ '+dn+': grooming'+(g.services&&g.services.length?' ('+g.services.join(', ')+')':''), desc:[g.groomer&&'Groomer: '+g.groomer, g.phone&&'Phone: '+g.phone, fullAddr(g)&&'Address: '+fullAddr(g), g.cost&&'Cost: '+money(g.cost), g.notes].filter(Boolean).join('\n'), open:"groomModal('"+g.id+"')" });
+  petArr('grooming').forEach(g => { if(g.date) ev.push({ key:'groom:'+g.id, date:g.date, time:g.time||'', endTime:groomDuration(g)?g.pickupTime:'', icon:'✂️', type:'Grooming', record:true, location:fullAddr(g), title:'✂️ '+dn+': grooming'+(g.services&&g.services.length?' ('+g.services.join(', ')+')':''), desc:[g.groomer&&'Groomer: '+g.groomer, g.phone&&'Phone: '+g.phone, fullAddr(g)&&'Address: '+fullAddr(g), g.cost&&'Cost: '+money(g.cost), g.notes].filter(Boolean).join('\n'), open:"groomModal('"+g.id+"')" });
     if(g.nextDueDate) ev.push({ key:'groomnext:'+g.id, date:g.nextDueDate, icon:'✂️', type:'Grooming due', title:'✂️ '+dn+': grooming due', desc:'', open:"groomModal('"+g.id+"')" }); });
   petArr('meds').forEach(m => { const nd = medNextDue(m); if(nd) ev.push({ key:'med:'+m.id, date:nd, time:m.time||'', icon:'💊', type:'Med due', title:'💊 '+dn+': '+m.name+' due'+(m.kind?' ('+m.kind+')':''), desc:[m.dose&&'Dose: '+m.dose, m.givenBy&&'Given by: '+m.givenBy, m.notes].filter(Boolean).join('\n'), open:"medModal('"+m.id+"')" }); });
   petArr('records').forEach(r => { if(r.date) ev.push({ key:'rec:'+r.id, date:r.date, time:r.time||'', icon:'📋', type:r.type||'Record', record:true, location:fullAddr(r), title:'📋 '+dn+': '+(r.name||r.type||'Record'), desc:[r.type&&'Type: '+r.type, r.vaccineType&&'Vaccine: '+r.vaccineType, r.testedFor&&'Tested for: '+r.testedFor, r.result&&'Result: '+r.result, r.recordNo&&'Record #: '+r.recordNo, recProvider(r)&&'Provider: '+recProvider(r), fullAddr(r)&&'Address: '+fullAddr(r), r.phone&&'Phone: '+r.phone, r.cost&&'Cost: '+money(r.cost), r.notes].filter(Boolean).join('\n'), open:"recordModal('"+r.id+"')" });
@@ -4013,10 +4032,13 @@ async function syncToGoogleCalendarRun(){
     const tz = appTimezone();
     let body;
     if(e.time){
-      // Timed event: 1-hour block at the given time.
+      // Timed event: blocks start to e.endTime when the event carries one (grooming pick-up, only set
+      // when it's later the same day), otherwise a 1-hour block at the given time.
       const startISO = e.date + 'T' + (e.time.length===5 ? e.time+':00' : e.time);
       const endDt = new Date(new Date(startISO).getTime() + 60*60000);
-      const endISO = `${endDt.getFullYear()}-${pad(endDt.getMonth()+1)}-${pad(endDt.getDate())}T${pad(endDt.getHours())}:${pad(endDt.getMinutes())}:00`;
+      const endISO = (e.endTime && clockMin(e.endTime) !== null && clockMin(e.endTime) > clockMin(e.time))
+        ? e.date + 'T' + e.endTime.slice(0,5) + ':00'
+        : `${endDt.getFullYear()}-${pad(endDt.getMonth()+1)}-${pad(endDt.getDate())}T${pad(endDt.getHours())}:${pad(endDt.getMinutes())}:00`;
       body = { summary:e.title, description:(e.desc||'')+'\n\n— via PawPrints', start:{ dateTime:startISO, timeZone:tz }, end:{ dateTime:endISO, timeZone:tz } };
     } else {
       body = { summary:e.title, description:(e.desc||'')+'\n\n— via PawPrints', start:{ date:e.date }, end:{ date:e.date }, transparency:'transparent' };
@@ -4173,7 +4195,8 @@ function exportICS(){
   if(!events.length){ showToast('No dated events to export'); return; }
   const stamp = (s)=> (s||todayISO()).replace(/-/g,'');
   const dtstart = (e) => {
-    if(e.time){ const hm = (e.time.length===5 ? e.time+':00' : e.time).replace(/:/g,''); return 'DTSTART:'+stamp(e.date)+'T'+hm; }
+    if(e.time){ const hm = (e.time.length===5 ? e.time+':00' : e.time).replace(/:/g,''); return 'DTSTART:'+stamp(e.date)+'T'+hm
+      + (e.endTime ? '\r\nDTEND:'+stamp(e.date)+'T'+e.endTime.slice(0,5).replace(':','')+'00' : ''); }
     return 'DTSTART;VALUE=DATE:'+stamp(e.date);
   };
   const body = events.map(e => 'BEGIN:VEVENT\r\nUID:'+e.key.replace(/[^a-z0-9]/gi,'')+'@pawprints\r\n'+dtstart(e)+'\r\nSUMMARY:'+(e.title.replace(/[\n,;]/g,' '))+'\r\nDESCRIPTION:'+((e.desc||'').replace(/\r?\n/g,'\\n'))+'\r\nEND:VEVENT').join('\r\n');
@@ -5342,7 +5365,7 @@ function renderGroomTab(){
       + (nextAppt?'<div class="card stat-card"><div class="stat-value" style="color:var(--accent-2)">'+fmtDate(nextAppt.date)+'</div>'+relLine(nextAppt.date)+'<div class="stat-label">Next appointment</div></div>':'')
       + '<div class="card stat-card"><div class="stat-value" style="color:var(--success)">'+money(total)+'</div><div class="stat-label">Total spent</div></div></div>';
     html += dateSortBtn('toggleGroomSort', groomSortAsc);
-    html += '<div class="card">'+items.map(g=>'<div class="entry-row clickable" onclick="groomModal(\''+g.id+'\')"><div style="flex:1 1 180px;min-width:0"><div style="font-weight:600">'+(g.services&&g.services.length?esc(g.services.join(', ')):'Grooming')+'</div><div style="font-size:12px;color:var(--text-secondary)">'+fmtDate(g.date)+(g.time?' · '+fmtClock(g.time):'')+relSuffix(g.date)+(g.groomer?' · '+esc(g.groomer):'')+(g.lineItems&&g.lineItems.length?' · '+g.lineItems.length+' item'+(g.lineItems.length===1?'':'s'):'')+(g.payMethod?' · '+esc(g.payMethod)+(((g.payMethod==='Credit card'||g.payMethod==='Debit card')&&g.ccLast4)?' '+(g.ccBrand?esc(g.ccBrand)+' ':'')+'••'+esc(g.ccLast4):''):'')+(g.nextDueDate?' · next '+fmtDate(g.nextDueDate)+(relDaysStr(g.nextDueDate)?' ('+relDaysStr(g.nextDueDate)+')':''):'')+'</div></div><div class="row-rail" style="display:flex;align-items:center;gap:12px;flex-shrink:0;margin-left:auto">'+(g.phone?'<a class="btn btn-sm" href="tel:'+esc(g.phone)+'" onclick="event.stopPropagation()" title="Call '+esc(g.groomer||'the groomer')+'">📞 Call</a>':'')+'<div class="row-cost" style="font-family:JetBrains Mono,monospace;color:var(--success);min-width:68px;text-align:right">'+(g.cost?money(g.cost):'')+'</div></div></div>').join('')+'</div>';
+    html += '<div class="card">'+items.map(g=>'<div class="entry-row clickable" onclick="groomModal(\''+g.id+'\')"><div style="flex:1 1 180px;min-width:0"><div style="font-weight:600">'+(g.services&&g.services.length?esc(g.services.join(', ')):'Grooming')+'</div><div style="font-size:12px;color:var(--text-secondary)">'+fmtDate(g.date)+(g.time?' · '+fmtClock(g.time):'')+(groomDuration(g)?' · '+fmtDurMin(groomDuration(g)):'')+relSuffix(g.date)+(g.groomer?' · '+esc(g.groomer):'')+(g.lineItems&&g.lineItems.length?' · '+g.lineItems.length+' item'+(g.lineItems.length===1?'':'s'):'')+(g.payMethod?' · '+esc(g.payMethod)+(((g.payMethod==='Credit card'||g.payMethod==='Debit card')&&g.ccLast4)?' '+(g.ccBrand?esc(g.ccBrand)+' ':'')+'••'+esc(g.ccLast4):''):'')+(g.nextDueDate?' · next '+fmtDate(g.nextDueDate)+(relDaysStr(g.nextDueDate)?' ('+relDaysStr(g.nextDueDate)+')':''):'')+'</div></div><div class="row-rail" style="display:flex;align-items:center;gap:12px;flex-shrink:0;margin-left:auto">'+(g.phone?'<a class="btn btn-sm" href="tel:'+esc(g.phone)+'" onclick="event.stopPropagation()" title="Call '+esc(g.groomer||'the groomer')+'">📞 Call</a>':'')+'<div class="row-cost" style="font-family:JetBrains Mono,monospace;color:var(--success);min-width:68px;text-align:right">'+(g.cost?money(g.cost):'')+'</div></div></div>').join('')+'</div>';
   } else html += '<div class="card empty"><div class="ico">'+svgIcon('groom',46)+'</div><p style="color:var(--text-secondary)">No grooming logged yet.</p></div>';
   return html;
 }
