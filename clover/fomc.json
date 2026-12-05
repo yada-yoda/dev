@@ -1,5 +1,5 @@
 {
-  "updated": "2026-07-22",
+  "updated": "2026-12-05",
   "source": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
   "meetings": [
     {
@@ -90,7 +90,7 @@
     {
       "start": "2027-03-16",
       "end": "2027-03-17",
-      "sep": true
+      "sep": false
     },
     {
       "start": "2027-04-27",
@@ -100,7 +100,7 @@
     {
       "start": "2027-06-08",
       "end": "2027-06-09",
-      "sep": true
+      "sep": false
     },
     {
       "start": "2027-07-27",
@@ -110,7 +110,7 @@
     {
       "start": "2027-09-14",
       "end": "2027-09-15",
-      "sep": true
+      "sep": false
     },
     {
       "start": "2027-10-26",
@@ -118,9 +118,9 @@
       "sep": false
     },
     {
-      "start": "2027-12-07",
-      "end": "2027-12-08",
-      "sep": true
+      "start": "2027-11-16",
+      "end": "2027-11-17",
+      "sep": false
     }
   ]
 }
