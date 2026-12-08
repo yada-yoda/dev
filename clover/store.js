@@ -38,7 +38,8 @@ const SEED_PAY_METHODS = ['Direct deposit', 'Check', 'Office pickup', 'Other'];
 const SEED_CHECK_TYPES = ['Regular', 'Bonus', 'Reimbursement', 'Adjustment', 'Other one-time'];
 const SEED_INCOME_GROUPS = [
   'Wages', 'Acting', 'Side Jobs', 'Dividends', 'Investments', 'Interest',
-  'Passive / Affiliate', 'Rewards', 'Selling', 'Retirement / IRA',
+  'Passive / Affiliate', 'Rewards', 'Selling',
+  { name: 'Retirement / IRA', subs: ['Inheritance'] },
   { name: 'Other', subs: ['Class Action Settlement', 'Lawsuit / Settlement', 'Gift', 'Inheritance',
       'Rebate', 'Refund', 'Stimulus', 'Winnings'] }
 ];
@@ -119,6 +120,17 @@ function migrateIncomeSeeds(cats) {
   if (!cats.some(c => /\bira\b|retire/i.test(c.name || ''))) {
     cats.push({ id: mkId('cat'), name: 'Retirement / IRA', order: cats.length, subs: [] });
     changed = true;
+  }
+  // An inherited IRA or estate payout belongs here, not under Other, so the
+  // group offers Inheritance as a source. The category name stays as it is:
+  // folding Inheritance into it would claim every retirement payout was inherited.
+  const ret = cats.find(c => /\bira\b|retire/i.test(c.name || ''));
+  if (ret) {
+    if (!Array.isArray(ret.subs)) ret.subs = [];
+    if (!ret.subs.some(s => norm(s.name) === 'inheritance')) {
+      ret.subs.push({ id: mkId('sub'), name: 'Inheritance' });
+      changed = true;
+    }
   }
   // Keep the "Other" income group's sources in step with the Type suggestions
   // the income form offers, so Inheritance and friends don't have to be added by

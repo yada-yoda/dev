@@ -5,7 +5,7 @@
 // sections render navigable placeholders until their phase.
 // ============================================================
 
-const VERSION = '1.0.168';
+const VERSION = '1.0.169';
 
 // Owner allowlist (client-side convenience gate). The REAL security
 // boundary is firestore.rules — this only improves UX by showing a
@@ -2712,6 +2712,9 @@ function incomeGrid(data) {
       open ? '▾' : '▸'));
     if (open) {
       const rewardCat = /reward/i.test(g.name), interestCat = /interest/i.test(g.name), dividendCat = /dividend/i.test(g.name), otherCat = /other/i.test(g.name);
+      // Same test the income form uses to decide whether to show the distribution
+      // fields, so the grid breaks a retirement group down the way it was entered.
+      const retireCat = /\bira\b|retire|pension|401\(?k\)?|403\(?b\)?|annuity|distribution/i.test(g.name);
       if (interestCat) {
         // Interest split by the linked account's TYPE: CDs, then Checking &
         // Savings (deposit accounts), then anything else. Each entry's accountId
@@ -2755,7 +2758,16 @@ function incomeGrid(data) {
       } else {
         g.subs.forEach(sub => tb.appendChild(addRow('sub-row', sub.name, monthsFor(gEntries.filter(e => e.subId === sub.id)))));
         const noSub = gEntries.filter(e => !e.subId || !g.subs.some(s => s.id === e.subId));
-        if (noSub.length) tb.appendChild(addRow('sub-row', '(no subcategory)', monthsFor(noSub)));
+        if (noSub.length && retireCat) {
+          // A retirement payout carries its own Distribution type (Inherited IRA
+          // (Estate), RMD, pension...). Collapsing those into one '(no subcategory)'
+          // row threw away the only label that said what the money was.
+          const byType = new Map();
+          noSub.forEach(e => { const k = (e.distType || '').trim() || '(no subcategory)'; if (!byType.has(k)) byType.set(k, []); byType.get(k).push(e); });
+          [...byType.keys()].sort((a, b) => a.localeCompare(b)).forEach(k => tb.appendChild(addRow('sub-row', k, monthsFor(byType.get(k)))));
+        } else if (noSub.length) {
+          tb.appendChild(addRow('sub-row', '(no subcategory)', monthsFor(noSub)));
+        }
       }
       if (hasSl) tb.appendChild(addRow('sub-row', '↳ Sales', slMonthly));
       if (hasPc) {
@@ -4120,6 +4132,7 @@ const HELP_SECTIONS = [
       'Click a Category pill in List view to narrow the table to just that category — click it again (or set the dropdown back to All categories) to clear. It drives the same Category filter as the dropdown, so the two always match.',
       'In List view, each income row has a Duplicate button — a quick way to log something similar: it prefills a new entry from that row with the date set to today, so you just tweak what’s different. (Paychecks are duplicated from the Paychecks page.)',
       'Picking certain categories reveals tailored fields (e.g. a dividend’s ticker, a reward’s program/type, an IRA distribution’s withholdings).',
+      'An inherited IRA or estate payout goes under Retirement / IRA, where Source offers Inheritance and Distribution type offers Inherited IRA (Estate) — plus the payer, the account it came out of, and federal/state tax withheld, which Net is worked out from. In the annual grid, retirement entries without a Source are grouped by their Distribution type rather than lumped together.',
       'Under “Other”, Source and Type overlap on purpose: pick a Source and Type fills itself in if it is empty, and the Description box next to it is where the specifics go (the case name, whose estate, what the rebate was for). The annual grid groups Other by Type, falling back to Source, so entries land together even when their descriptions differ.'
     ] },
   { id: 'paychecks', ico: '▤', title: 'Paychecks', what: 'Your wages — the source of truth for employment income.',

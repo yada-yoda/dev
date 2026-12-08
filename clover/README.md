@@ -45,6 +45,27 @@ computed client-side; nothing derived is stored.
 
 ## Changelog
 
+### v1.0.169 — Inheritance belongs under Retirement / IRA
+
+An inherited IRA payout from an estate was easiest to log under Other, which
+meant losing the fields built for it: who paid it, which account it came out
+of, and the federal and state tax withheld at the source.
+
+Retirement / IRA now offers **Inheritance** as a Source. The category keeps
+its name — calling it Retirement / IRA / Inheritance would claim every
+retirement payout was inherited, and would stretch every pill, filter and grid
+row that shows it. Inheritance as a source says the same thing in the place
+that already holds that kind of detail, and Distribution type still offers
+Inherited IRA (Estate) for the specifics.
+
+The annual grid also stops lumping retirement payouts together. One without a
+Source used to land in a single “(no subcategory)” row, throwing away the only
+label that said what it was; they now group by Distribution type.
+
+**To move an entry you logged under Other:** open it, change Category to
+Retirement / IRA, pick Inheritance as the Source, and fill in the withholding
+if there was any — Net recalculates itself from the gross.
+
 ### v1.0.168 — Other income: Source and Type stop fighting
 
 Logging an inheritance meant finding that “Inheritance” was offered in the Type
