@@ -45,6 +45,32 @@ computed client-side; nothing derived is stored.
 
 ## Changelog
 
+### v1.0.171 — Enter what landed, not what it started as
+
+Clover assumed the amount you type for a retirement distribution is the gross,
+and worked the net out by subtracting the withholding. But the figure you
+normally have is the other one: the money that actually arrived, already short
+the tax. Typing that into Gross understates the distribution and makes the
+withholding look like it came out of nothing.
+
+A retirement entry now asks which figure you have. **Net** is the default for a
+new entry, because that is what is in front of you when you are logging money
+that arrived — so type the amount that landed, give the withholding, and the
+gross is worked out backwards. $700.17 after 10% federal means a $777.97
+distribution, not a $700.17 one.
+
+That is division, not addition: a withholding rate is a share of the gross, so
+the gross has to be solved for rather than added up. Clover also settles the
+rounding on the gross, so gross minus withholding is exactly the net you typed
+instead of a penny off.
+
+Pick **Gross** when you are reading a 1099-R, which prints the full
+distribution. Either way the other figure is filled in and greyed out, so it is
+always clear which number you own and which one Clover worked out.
+
+Entries you have already saved keep the basis they were entered with, so
+opening an old one never quietly rewrites its gross.
+
 ### v1.0.170 — Withholding takes a percentage
 
 Tax withheld at the source gets quoted two ways. A 1099-R prints a dollar

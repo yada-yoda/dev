@@ -5,7 +5,7 @@
 // sections render navigable placeholders until their phase.
 // ============================================================
 
-const VERSION = '1.0.170';
+const VERSION = '1.0.171';
 
 // Owner allowlist (client-side convenience gate). The REAL security
 // boundary is firestore.rules — this only improves UX by showing a
@@ -655,7 +655,8 @@ const HIST_LABELS = {
   cdStart: 'CD start', cdStartEst: 'Start estimated', cdPrincipal: 'CD principal', consolidatedIntoId: 'Consolidated into',
   balance: 'Balance', consolidatedIn: 'Consolidated in',
   fedWithheld: 'Federal tax withheld', stateWithheld: 'State tax withheld',
-  fedWithheldPct: 'Federal withholding rate', stateWithheldPct: 'State withholding rate'
+  fedWithheldPct: 'Federal withholding rate', stateWithheldPct: 'State withholding rate',
+  amountBasis: 'Amount entered as'
 };
 function prettyKey(k) { return k.replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase()).replace(/\s*Id\b/, '').trim(); }
 function histFieldLabel(f) { return HIST_LABELS[f] || prettyKey(f); }
@@ -832,6 +833,9 @@ function rateOrAmountInput(amount, pct, getBase) {
   i.__wrap = wrap;
   i.__dollars = dollars;
   i.__pct = () => (pctMode() ? num() : null);
+  // Working backwards from a net figure needs the RATE itself, not the dollars
+  // it resolves to: those dollars are a share of the gross we are solving for.
+  i.__raw = () => ({ mode: unit.value, n: num() });
   i.__sync = sync;
   return i;
 }
@@ -3195,6 +3199,15 @@ function incomeModal(existing) {
   const fPayer = input(e.payer || '', { placeholder: 'e.g. estate or plan custodian' });
   const fFromAcct = accountSelect(s, e.fromAccountId || '', '— Select account —');
   const grossBase = () => parseFloat(fGross.value);
+  // Which of Gross/Net you actually have to hand. A 1099-R prints the gross; a
+  // bank deposit or an estate cheque is the net, already short the withholding.
+  // New entries assume the net, because that is the figure in front of you when
+  // you are logging money that arrived. A saved entry keeps whatever it was
+  // entered as, so reopening it never silently rewrites the stored gross.
+  const fBasis = select([
+    { value: 'net', label: 'Net — what actually landed, after tax' },
+    { value: 'gross', label: 'Gross — the full amount, before tax' }
+  ], e.amountBasis || ((existing && existing.id) ? 'gross' : 'net'));
   const fFedWh = rateOrAmountInput(e.fedWithheld, e.fedWithheldPct, grossBase);
   const fStateWh = rateOrAmountInput(e.stateWithheld, e.stateWithheldPct, grossBase);
   const retWrap = el('div', 'div-fields');
@@ -3205,11 +3218,47 @@ function incomeModal(existing) {
   whRow.appendChild(field('Federal tax withheld', fFedWh, 'What was withheld for FEDERAL income tax at the source. Switch the $ to % to enter it as a rate instead — 10% is the usual default on an IRA distribution — and the dollar figure is worked out from the gross. Either way it is subtracted from the gross to give your net.'));
   whRow.appendChild(field('State tax withheld', fStateWh, 'What was withheld for STATE income tax at the source, if any. Takes a rate as well as a dollar amount — switch the $ to %. Also subtracted from the gross.'));
   retWrap.appendChild(whRow);
+  const retNote = el('div', 'unit-resolved');
+  retNote.setAttribute('aria-live', 'polite');
+  retWrap.appendChild(retNote);
+  const r2 = n => Math.round(n * 100) / 100;
+  const retNetMode = () => fBasis.value === 'net';
+  // Gross is known: net is what is left after the withholding.
   const computeRetNet = () => {
+    retNote.textContent = '';
     const g = parseFloat(fGross.value);
     if (isNaN(g)) { fNet.value = ''; return; }
-    fNet.value = Math.round((g - (fFedWh.__dollars() || 0) - (fStateWh.__dollars() || 0)) * 100) / 100;
+    fNet.value = r2(g - (fFedWh.__dollars() || 0) - (fStateWh.__dollars() || 0));
   };
+  // Net is known: gross it back up. A rate is a share OF THE GROSS, so this is
+  // algebra, not addition: gross = (net + fixed amounts) / (1 - total rate).
+  const computeRetGross = () => {
+    retNote.textContent = '';
+    const n = parseFloat(fNet.value);
+    if (isNaN(n)) { fGross.value = ''; fFedWh.__sync(); fStateWh.__sync(); return; }
+    const part = f => { const r = f.__raw(); return { pct: r.mode === '%' ? (r.n || 0) : 0, amt: r.mode === '%' ? 0 : (r.n || 0) }; };
+    const F = part(fFedWh), S = part(fStateWh);
+    const rate = (F.pct + S.pct) / 100;
+    if (rate >= 1) {
+      // 100% withheld leaves nothing to land, so no gross produces this net.
+      fGross.value = '';
+      retNote.textContent = 'Those rates come to ' + r2((F.pct + S.pct)) + '%, which would withhold the whole distribution — there is no gross that leaves ' + fNet.value + '.';
+      fFedWh.__sync(); fStateWh.__sync();
+      return;
+    }
+    fGross.value = r2((n + F.amt + S.amt) / (1 - rate)).toFixed(2);
+    // Each withholding is rounded to whole cents, which can leave the identity a
+    // penny out. Settle the remainder on the gross so gross minus withholding is
+    // exactly the net you typed, rather than a figure that nearly ties out.
+    for (let pass = 0; pass < 4; pass++) {
+      fFedWh.__sync(); fStateWh.__sync();
+      const drift = r2(n - r2(parseFloat(fGross.value) - (fFedWh.__dollars() || 0) - (fStateWh.__dollars() || 0)));
+      if (!drift) break;
+      fGross.value = r2(parseFloat(fGross.value) + drift).toFixed(2);
+    }
+    fFedWh.__sync(); fStateWh.__sync();
+  };
+  const recalcRet = () => { retNetMode() ? computeRetGross() : computeRetNet(); };
 
   const syncCat = () => {
     const g = s.incomeCategories.find(c => c.id === fCat.value);
@@ -3229,17 +3278,31 @@ function incomeModal(existing) {
     fGross.readOnly = isRw;
     fGross.classList.toggle('mirrored', isRw);
     if (isRw) { if (!fNet.value && fGross.value) fNet.value = fGross.value; fGross.value = fNet.value; }
-    // IRA/retirement: Net is gross minus withholdings and is computed, not typed.
-    fNet.readOnly = isRet;
-    fNet.classList.toggle('mirrored', isRet);
-    if (isRet) { computeRetNet(); if (fTax.value === 'unknown') fTax.value = 'yes'; }
+    // IRA/retirement: one of Gross/Net is typed and the other is worked out from
+    // the withholding. Which is which is the user's call, because it depends on
+    // the paperwork in front of them — see fBasis.
+    const netIn = isRet && retNetMode();
+    basisField.style.display = isRet ? '' : 'none';
+    fNet.readOnly = isRet && !netIn;
+    fNet.classList.toggle('mirrored', isRet && !netIn);
+    if (isRet) { fGross.readOnly = netIn; fGross.classList.toggle('mirrored', netIn); }
+    grossLbl.nodeValue = isRet && netIn ? 'Gross (worked out)' : 'Gross amount';
+    netLbl.nodeValue = !isRet ? 'Net (optional)' : (netIn ? 'Net — what landed' : 'Net (worked out)');
+    if (isRet) { recalcRet(); if (fTax.value === 'unknown') fTax.value = 'yes'; }
   };
-  fNet.addEventListener('input', () => { if (fGross.readOnly) fGross.value = fNet.value; });
+  fNet.addEventListener('input', () => {
+    // Rewards mirror gross from net; retirement grosses up. Checking fGross.readOnly
+    // alone used to be enough, but gross is read-only in both cases now.
+    const g = s.incomeCategories.find(c => c.id === fCat.value);
+    if (g && /reward/i.test(g.name)) { fGross.value = fNet.value; return; }
+    if (isRetMode()) recalcRet();
+  });
   // Gross is the base a withholding percentage resolves against, so editing it
   // has to refresh both withholding readouts, not just the net.
-  fGross.addEventListener('input', () => { fFedWh.__sync(); fStateWh.__sync(); if (isRetMode()) computeRetNet(); });
+  fGross.addEventListener('input', () => { fFedWh.__sync(); fStateWh.__sync(); if (isRetMode()) recalcRet(); });
   [fFedWh, fStateWh].forEach(f => ['input', 'change'].forEach(ev =>
-    f.__wrap.addEventListener(ev, () => { if (isRetMode()) computeRetNet(); })));
+    f.__wrap.addEventListener(ev, () => { if (isRetMode()) recalcRet(); })));
+  fBasis.addEventListener('change', syncCat);
   fCat.addEventListener('change', () => { rebuildSubs(); syncCat(); });
 
   body.appendChild(field('Date', fDate, 'When you received this money. For pending items, the date you expect it.'));
@@ -3248,9 +3311,15 @@ function incomeModal(existing) {
   const acctField = field('Account', fAcct, 'Which of your accounts the money went INTO — e.g. the bank or broker that received it. Optional, but lets you see income by account (like dividends per broker, or interest per bank).');
   body.appendChild(acctField);
   body.appendChild(field('Person', fPerson, 'Who this income belongs to — you, joint, or another person you track.'));
+  const basisField = field('The amount you have is', fBasis, 'Which figure you are working from. Pick Net when you are reading a deposit or a cheque — Clover grosses it back up from the withholding below. Pick Gross when you are reading a 1099-R, which prints the full distribution before tax.');
+  body.appendChild(basisField);
   const amtRow = el('div', 'two-col');
-  amtRow.appendChild(field('Gross amount', fGross, 'The full amount before any taxes or withholding.'));
-  amtRow.appendChild(field('Net (optional)', fNet, 'The amount actually received after taxes/withholding, if it differs from gross.'));
+  const grossField = field('Gross amount', fGross, 'The full amount before any taxes or withholding. For a retirement distribution where you only have the net, this is worked out for you.');
+  const netField = field('Net (optional)', fNet, 'The amount actually received after taxes/withholding, if it differs from gross.');
+  const grossLbl = grossField.querySelector('span').childNodes[0];
+  const netLbl = netField.querySelector('span').childNodes[0];
+  amtRow.appendChild(grossField);
+  amtRow.appendChild(netField);
   body.appendChild(amtRow);
   const stRow = el('div', 'two-col');
   stRow.appendChild(field('Status', fStatus, 'Received = money is in hand and counts toward totals. Pending = expected but not yet received (tracked, but left out of grid totals).'));
@@ -3305,8 +3374,16 @@ function incomeModal(existing) {
     title: incIsEdit ? 'Edit income' : 'Add income', body: withHistoryTab(body, incIsEdit ? existing : null), confirmLabel: 'Save',
     onConfirm: () => {
       if (!fCat.value) { toast('Pick a category', 'warn'); fCat.focus(); return false; }
+      // In net mode Gross is derived, so a missing gross means the net is blank or
+      // the rates are impossible. Point at the field that can actually be fixed.
+      const retNetIn = isRetMode() && retNetMode();
+      if (retNetIn && fNet.value === '') { toast('Net amount is required', 'warn'); fNet.focus(); return false; }
       const gross = parseFloat(fGross.value);
-      if (isNaN(gross)) { toast('Gross amount is required', 'warn'); fGross.focus(); return false; }
+      if (isNaN(gross)) {
+        toast(retNetIn ? 'Those withholding rates leave no possible gross — check them' : 'Gross amount is required', 'warn');
+        (retNetIn ? fFedWh : fGross).focus();
+        return false;
+      }
       // Rewards have no withholding — if net is left blank, it equals gross.
       const catName = (s.incomeCategories.find(c => c.id === fCat.value) || {}).name || '';
       const net = fNet.value !== '' ? parseFloat(fNet.value) : (/reward/i.test(catName) ? gross : null);
@@ -3322,7 +3399,8 @@ function incomeModal(existing) {
         otherType: fOtType.value.trim(), description: fDesc.value.trim(),
         distType: fRetType.value.trim(), payer: fPayer.value.trim(), fromAccountId: resolveAccountId(fFromAcct.value) || '',
         fedWithheld: fFedWh.__dollars(), stateWithheld: fStateWh.__dollars(),
-        fedWithheldPct: fFedWh.__pct(), stateWithheldPct: fStateWh.__pct()
+        fedWithheldPct: fFedWh.__pct(), stateWithheldPct: fStateWh.__pct(),
+        amountBasis: isRetMode() ? fBasis.value : ''
       });
       const y = saveIntoDateYear({
         date: entry.date, id: entry.id, livesIn: incIsEdit ? activeYear : 0,
@@ -4212,7 +4290,8 @@ const HELP_SECTIONS = [
       'Click a Category pill in List view to narrow the table to just that category — click it again (or set the dropdown back to All categories) to clear. It drives the same Category filter as the dropdown, so the two always match.',
       'In List view, each income row has a Duplicate button — a quick way to log something similar: it prefills a new entry from that row with the date set to today, so you just tweak what’s different. (Paychecks are duplicated from the Paychecks page.)',
       'Picking certain categories reveals tailored fields (e.g. a dividend’s ticker, a reward’s program/type, an IRA distribution’s withholdings).',
-      'An inherited IRA or estate payout goes under Retirement / IRA, where Source offers Inheritance and Distribution type offers Inherited IRA (Estate) — plus the payer, the account it came out of, and federal/state tax withheld, which Net is worked out from. Either withholding field takes a percentage instead of a dollar amount — switch the $ beside it to % — since that is how withholding is usually set up (10% is the common default on an IRA distribution). The line underneath shows the conversion both ways, so you can check it against the 1099-R without reaching for a calculator. In the annual grid, retirement entries without a Source are grouped by their Distribution type rather than lumped together.',
+      'An inherited IRA or estate payout goes under Retirement / IRA, where Source offers Inheritance and Distribution type offers Inherited IRA (Estate) — plus the payer, the account it came out of, and federal/state tax withheld, which Net is worked out from. Either withholding field takes a percentage instead of a dollar amount — switch the $ beside it to % — since that is how withholding is usually set up (10% is the common default on an IRA distribution). The line underneath shows the conversion both ways, so you can check it against the 1099-R without reaching for a calculator.',
+      'Retirement distributions ask which figure you have, because the usual one is the net — the money that actually landed, already short the withholding. Pick Net and type that, and the gross is worked out backwards from the withholding rate: $700.17 after 10% federal means a $777.97 distribution. Pick Gross instead when you are reading a 1099-R. Whichever you choose, the other is filled in for you and the two always tie out to the cent. In the annual grid, retirement entries without a Source are grouped by their Distribution type rather than lumped together.',
       'Under “Other”, Source and Type overlap on purpose: pick a Source and Type fills itself in if it is empty, and the Description box next to it is where the specifics go (the case name, whose estate, what the rebate was for). The annual grid groups Other by Type, falling back to Source, so entries land together even when their descriptions differ.'
     ] },
   { id: 'paychecks', ico: '▤', title: 'Paychecks', what: 'Your wages — the source of truth for employment income.',
