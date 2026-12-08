@@ -5,7 +5,7 @@
 // sections render navigable placeholders until their phase.
 // ============================================================
 
-const VERSION = '1.0.169';
+const VERSION = '1.0.170';
 
 // Owner allowlist (client-side convenience gate). The REAL security
 // boundary is firestore.rules — this only improves UX by showing a
@@ -653,7 +653,9 @@ const HIST_LABELS = {
   gallons: 'Gallons', pricePerGallon: 'Price / gallon',
   cdTerm: 'CD term', cdMaturity: 'CD maturity', last4: 'Last 4',
   cdStart: 'CD start', cdStartEst: 'Start estimated', cdPrincipal: 'CD principal', consolidatedIntoId: 'Consolidated into',
-  balance: 'Balance', consolidatedIn: 'Consolidated in'
+  balance: 'Balance', consolidatedIn: 'Consolidated in',
+  fedWithheld: 'Federal tax withheld', stateWithheld: 'State tax withheld',
+  fedWithheldPct: 'Federal withholding rate', stateWithheldPct: 'State withholding rate'
 };
 function prettyKey(k) { return k.replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase()).replace(/\s*Id\b/, '').trim(); }
 function histFieldLabel(f) { return HIST_LABELS[f] || prettyKey(f); }
@@ -762,6 +764,75 @@ function moneyInput(value, attrs = {}, dp = 2) {
   wrap.appendChild(el('span', 'money-pre', '$'));
   wrap.appendChild(i);
   i.__wrap = wrap;
+  return i;
+}
+// A money field that also takes a percentage of some base value. Tax withheld
+// at the source is quoted both ways — a 1099-R says $70.02, but you set the
+// withholding up as 10% — and making people do that arithmetic invites typos in
+// a number that feeds Net. Dollars are stored either way so nothing downstream
+// needs to know, and the percentage is kept alongside so reopening the entry
+// shows what was actually typed. getBase() gives the number the percentage
+// applies to, or NaN while it is still unknown.
+function rateOrAmountInput(amount, pct, getBase) {
+  const startedPct = pct != null && pct !== '' && !isNaN(Number(pct));
+  const i = input('', { type: 'number', placeholder: '0.00' });
+  i.min = 0; i.step = '0.01'; i.inputMode = 'decimal';
+  const box = el('div', 'money-input');
+  box.appendChild(el('span', 'money-pre', '$'));
+  box.appendChild(i);
+  box.appendChild(el('span', 'money-suf', '%'));
+  const unit = select([{ value: '$', label: '$' }, { value: '%', label: '%' }], startedPct ? '%' : '$');
+  unit.setAttribute('aria-label', 'Enter this as a dollar amount or as a percentage');
+  const row = el('div', 'unit-input');
+  row.appendChild(box); row.appendChild(unit);
+  // The resolved value is spelled out underneath rather than silently rewriting
+  // what was typed, so you can see the conversion agree with the statement.
+  const out = el('div', 'unit-resolved');
+  out.setAttribute('aria-live', 'polite');
+  const wrap = el('div');
+  wrap.appendChild(row); wrap.appendChild(out);
+  const pctMode = () => unit.value === '%';
+  const num = () => { const n = parseFloat(i.value); return isNaN(n) ? null : n; };
+  const r2 = n => Math.round(n * 100) / 100;
+  const dollars = () => {
+    const n = num(); if (n == null) return null;
+    if (!pctMode()) return r2(n);
+    const b = getBase(); if (isNaN(b)) return null;
+    return r2(b * n / 100);
+  };
+  const fmt = n => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const sync = () => {
+    box.classList.toggle('pct', pctMode());
+    i.placeholder = pctMode() ? '0' : '0.00';
+    const n = num(), b = getBase();
+    if (n == null) { out.textContent = ''; return; }
+    if (pctMode()) {
+      out.textContent = isNaN(b) ? 'Fill in the gross amount and this works itself out.'
+        : fmt(dollars()) + ' of ' + fmt(b);
+    } else {
+      // The other direction is just as useful: it tells you the effective rate,
+      // which is how a withholding election is usually described.
+      out.textContent = (isNaN(b) || !b) ? '' : (Math.round(n / b * 1000) / 10) + '% of ' + fmt(b);
+    }
+  };
+  i.addEventListener('input', sync);
+  i.addEventListener('blur', () => { const n = num(); if (n != null && !pctMode()) i.value = n.toFixed(2); sync(); });
+  // Switching units converts what is already there instead of clearing it, so
+  // flipping to % to sanity-check a dollar figure doesn't lose the figure.
+  unit.addEventListener('change', () => {
+    const n = num(), b = getBase();
+    if (n != null && !isNaN(b) && b) {
+      i.value = pctMode() ? String(Math.round(n / b * 1000) / 10) : r2(b * n / 100).toFixed(2);
+    }
+    sync();
+  });
+  if (startedPct) i.value = String(Number(pct));
+  else if (amount != null && amount !== '' && !isNaN(Number(amount))) i.value = Number(amount).toFixed(2);
+  sync();
+  i.__wrap = wrap;
+  i.__dollars = dollars;
+  i.__pct = () => (pctMode() ? num() : null);
+  i.__sync = sync;
   return i;
 }
 function input(value = '', attrs = {}) {
@@ -2886,8 +2957,9 @@ function incomeList(data) {
   const rows = [];
   data.income.forEach(e => {
     const wh = [];
-    if (e.fedWithheld) wh.push('Fed ' + money(e.fedWithheld));
-    if (e.stateWithheld) wh.push('State ' + money(e.stateWithheld));
+    const whPct = p => (p != null && p !== '' && !isNaN(Number(p))) ? ' (' + Number(p) + '%)' : '';
+    if (e.fedWithheld) wh.push('Fed ' + money(e.fedWithheld) + whPct(e.fedWithheldPct));
+    if (e.stateWithheld) wh.push('State ' + money(e.stateWithheld) + whPct(e.stateWithheldPct));
     const source = e.rewardSource || e.otherType || e.payer || e.symbol || store.subName('income', e.categoryId, e.subId) || e.distType || '';
     const srcSub = e.rewardType || e.description || (e.symbol && e.action ? e.action : '')
       || (e.payer && e.distType ? e.distType : '') || (wh.length ? wh.join(' · ') + ' withheld' : '');
@@ -3122,18 +3194,22 @@ function incomeModal(existing) {
   const fRetType = input(e.distType || '', { placeholder: 'e.g. Inherited IRA (Estate)', list: 'ret-type-list' });
   const fPayer = input(e.payer || '', { placeholder: 'e.g. estate or plan custodian' });
   const fFromAcct = accountSelect(s, e.fromAccountId || '', '— Select account —');
-  const fFedWh = moneyInput(e.fedWithheld); fFedWh.min = 0;
-  const fStateWh = moneyInput(e.stateWithheld); fStateWh.min = 0;
+  const grossBase = () => parseFloat(fGross.value);
+  const fFedWh = rateOrAmountInput(e.fedWithheld, e.fedWithheldPct, grossBase);
+  const fStateWh = rateOrAmountInput(e.stateWithheld, e.stateWithheldPct, grossBase);
   const retWrap = el('div', 'div-fields');
   retWrap.appendChild(field('Distribution type', fRetType, 'What kind of retirement distribution this is — e.g. an inherited IRA from an estate, a Traditional/Roth IRA, a 401(k), pension, or a required minimum distribution.'));
   retWrap.appendChild(field('Payer / plan', fPayer, 'Who paid the distribution — the estate, or the IRA/plan custodian (e.g. the brokerage). Free text.'));
   retWrap.appendChild(field('Distributed from', fFromAcct, 'Which account the distribution came OUT of — e.g. the estate’s inherited IRA. Pair it with the Account field above (where the money landed).'));
   const whRow = el('div', 'two-col');
-  whRow.appendChild(field('Federal tax withheld', fFedWh, 'Amount withheld for FEDERAL income tax at the source. Subtracted from the gross to give your net.'));
-  whRow.appendChild(field('State tax withheld', fStateWh, 'Amount withheld for STATE income tax at the source, if any. Also subtracted from the gross.'));
+  whRow.appendChild(field('Federal tax withheld', fFedWh, 'What was withheld for FEDERAL income tax at the source. Switch the $ to % to enter it as a rate instead — 10% is the usual default on an IRA distribution — and the dollar figure is worked out from the gross. Either way it is subtracted from the gross to give your net.'));
+  whRow.appendChild(field('State tax withheld', fStateWh, 'What was withheld for STATE income tax at the source, if any. Takes a rate as well as a dollar amount — switch the $ to %. Also subtracted from the gross.'));
   retWrap.appendChild(whRow);
-  const retNum = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n; };
-  const computeRetNet = () => { const g = parseFloat(fGross.value); if (isNaN(g)) { fNet.value = ''; return; } fNet.value = Math.round((g - retNum(fFedWh.value) - retNum(fStateWh.value)) * 100) / 100; };
+  const computeRetNet = () => {
+    const g = parseFloat(fGross.value);
+    if (isNaN(g)) { fNet.value = ''; return; }
+    fNet.value = Math.round((g - (fFedWh.__dollars() || 0) - (fStateWh.__dollars() || 0)) * 100) / 100;
+  };
 
   const syncCat = () => {
     const g = s.incomeCategories.find(c => c.id === fCat.value);
@@ -3159,8 +3235,11 @@ function incomeModal(existing) {
     if (isRet) { computeRetNet(); if (fTax.value === 'unknown') fTax.value = 'yes'; }
   };
   fNet.addEventListener('input', () => { if (fGross.readOnly) fGross.value = fNet.value; });
-  fGross.addEventListener('input', () => { if (isRetMode()) computeRetNet(); });
-  [fFedWh, fStateWh].forEach(f => f.addEventListener('input', () => { if (isRetMode()) computeRetNet(); }));
+  // Gross is the base a withholding percentage resolves against, so editing it
+  // has to refresh both withholding readouts, not just the net.
+  fGross.addEventListener('input', () => { fFedWh.__sync(); fStateWh.__sync(); if (isRetMode()) computeRetNet(); });
+  [fFedWh, fStateWh].forEach(f => ['input', 'change'].forEach(ev =>
+    f.__wrap.addEventListener(ev, () => { if (isRetMode()) computeRetNet(); })));
   fCat.addEventListener('change', () => { rebuildSubs(); syncCat(); });
 
   body.appendChild(field('Date', fDate, 'When you received this money. For pending items, the date you expect it.'));
@@ -3242,7 +3321,8 @@ function incomeModal(existing) {
         rewardSource: (fRwSel.value === '__other' ? fRwOther.value : fRwSel.value).trim(), rewardType: rwTypeVal(), orderConf: fOrderConf.value.trim(),
         otherType: fOtType.value.trim(), description: fDesc.value.trim(),
         distType: fRetType.value.trim(), payer: fPayer.value.trim(), fromAccountId: resolveAccountId(fFromAcct.value) || '',
-        fedWithheld: fFedWh.value === '' ? null : parseFloat(fFedWh.value), stateWithheld: fStateWh.value === '' ? null : parseFloat(fStateWh.value)
+        fedWithheld: fFedWh.__dollars(), stateWithheld: fStateWh.__dollars(),
+        fedWithheldPct: fFedWh.__pct(), stateWithheldPct: fStateWh.__pct()
       });
       const y = saveIntoDateYear({
         date: entry.date, id: entry.id, livesIn: incIsEdit ? activeYear : 0,
@@ -4132,7 +4212,7 @@ const HELP_SECTIONS = [
       'Click a Category pill in List view to narrow the table to just that category — click it again (or set the dropdown back to All categories) to clear. It drives the same Category filter as the dropdown, so the two always match.',
       'In List view, each income row has a Duplicate button — a quick way to log something similar: it prefills a new entry from that row with the date set to today, so you just tweak what’s different. (Paychecks are duplicated from the Paychecks page.)',
       'Picking certain categories reveals tailored fields (e.g. a dividend’s ticker, a reward’s program/type, an IRA distribution’s withholdings).',
-      'An inherited IRA or estate payout goes under Retirement / IRA, where Source offers Inheritance and Distribution type offers Inherited IRA (Estate) — plus the payer, the account it came out of, and federal/state tax withheld, which Net is worked out from. In the annual grid, retirement entries without a Source are grouped by their Distribution type rather than lumped together.',
+      'An inherited IRA or estate payout goes under Retirement / IRA, where Source offers Inheritance and Distribution type offers Inherited IRA (Estate) — plus the payer, the account it came out of, and federal/state tax withheld, which Net is worked out from. Either withholding field takes a percentage instead of a dollar amount — switch the $ beside it to % — since that is how withholding is usually set up (10% is the common default on an IRA distribution). The line underneath shows the conversion both ways, so you can check it against the 1099-R without reaching for a calculator. In the annual grid, retirement entries without a Source are grouped by their Distribution type rather than lumped together.',
       'Under “Other”, Source and Type overlap on purpose: pick a Source and Type fills itself in if it is empty, and the Description box next to it is where the specifics go (the case name, whose estate, what the rebate was for). The annual grid groups Other by Type, falling back to Source, so entries land together even when their descriptions differ.'
     ] },
   { id: 'paychecks', ico: '▤', title: 'Paychecks', what: 'Your wages — the source of truth for employment income.',

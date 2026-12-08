@@ -45,6 +45,26 @@ computed client-side; nothing derived is stored.
 
 ## Changelog
 
+### v1.0.170 — Withholding takes a percentage
+
+Tax withheld at the source gets quoted two ways. A 1099-R prints a dollar
+figure; the election behind it was a rate, usually 10% on an IRA
+distribution. Clover only took dollars, so one of those meant doing the
+arithmetic yourself — in a number that Net is calculated from.
+
+Both withholding fields now have a **$ / %** switch. Pick % and type the rate;
+the dollar amount is worked out from the gross, and Net follows as before.
+
+The line under the field spells out the conversion in whichever direction you
+are not looking at: enter 10% and it reads $70.02 of $700.17, enter $70.02 and
+it reads 10% of $700.17. So you can check either against the statement without
+a calculator, and a fat-fingered rate is obvious before you save.
+
+Switching the unit converts what you have already typed rather than wiping it,
+the percentage is remembered so reopening the entry shows the rate you chose
+rather than a dollar figure you did not type, and the income list shows the
+rate in brackets next to the amount when that is how it was entered.
+
 ### v1.0.169 — Inheritance belongs under Retirement / IRA
 
 An inherited IRA payout from an estate was easiest to log under Other, which

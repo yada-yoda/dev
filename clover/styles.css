@@ -644,6 +644,16 @@ select.attn-empty, .inline-field select.attn-empty { border-color: #d97706; box-
 .money-input { position: relative; display: flex; align-items: center; width: 100%; min-width: 0; }
 .money-pre { position: absolute; left: 11px; color: var(--text-muted); font-size: 13px; pointer-events: none; }
 .money-input input { width: 100%; min-width: 0; padding-left: 22px; }
+/* Same box in percent mode: the % moves to the trailing edge and the $ hides,
+   so the unit always sits beside the digits rather than in a separate label. */
+.money-suf { position: absolute; right: 11px; color: var(--text-muted); font-size: 13px; pointer-events: none; }
+.money-input.pct .money-pre, .money-input:not(.pct) .money-suf { display: none; }
+.money-input.pct input { padding-left: 11px; padding-right: 26px; }
+.unit-input { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
+.unit-input > .money-input { flex: 1 1 auto; }
+.unit-input > select { flex: 0 0 auto; width: 58px; min-width: 0; padding-left: 8px; }
+/* Reserve the line so switching units never nudges the fields below it. */
+.unit-resolved { margin-top: 4px; min-height: 16px; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .acct-admin { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .help-card { margin-bottom: 12px; }
 .help-head { display: flex; align-items: flex-start; gap: 12px; }
