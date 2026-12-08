@@ -45,6 +45,23 @@ computed client-side; nothing derived is stored.
 
 ## Changelog
 
+### v1.0.167 — A moved entry is never deleted before its copy lands
+
+This fixes a data-loss bug I introduced in v1.0.166. When an entry changed to a
+date in a different year, Clover deleted it from the old year straight away and
+only then went to fetch the new year's records — a step that can take a moment,
+or fail. If it failed, or you closed the tab in that moment, the entry was gone
+from both years with no warning.
+
+The order is now reversed: the new copy is written first, and the old one is only
+dropped once that write is confirmed. If anything goes wrong, nothing is touched
+and a message says so. The worst case is the same entry showing in two years,
+which you can see and fix. A silent deletion you cannot.
+
+**If something looks missing,** check the other year's tab first — v1.0.165
+started filing entries by their own date, so an entry dated next year moved to
+next year's tab on its own.
+
 ### v1.0.166 — Pay with cash
 
 Every account picker now offers **Cash**, so money out of your pocket has

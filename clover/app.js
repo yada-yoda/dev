@@ -5,7 +5,7 @@
 // sections render navigable placeholders until their phase.
 // ============================================================
 
-const VERSION = '1.0.166';
+const VERSION = '1.0.167';
 
 // Owner allowlist (client-side convenience gate). The REAL security
 // boundary is firestore.rules — this only improves UX by showing a
@@ -5199,9 +5199,21 @@ function saveIntoDateYear(opts) {
   const store = window.cloverStore;
   const newYear = +String(opts.date || todayISO()).slice(0, 4);
   if (!newYear) { opts.save(activeYear); return activeYear; }
-  if (opts.livesIn && opts.id && newYear !== opts.livesIn) opts.remove(opts.livesIn);
-  const doSave = () => opts.save(newYear);
-  if (store.isYearLoaded(newYear)) doSave(); else store.loadYear(newYear).then(doSave);
+  const moving = !!(opts.livesIn && opts.id && newYear !== opts.livesIn);
+  // Write the new copy BEFORE dropping the old one, and only drop it once the
+  // write is confirmed. The first version removed first and saved after an
+  // async year load, so a load that failed (or a tab closed mid-move) left the
+  // entry deleted and never rewritten: it simply vanished. The worst case now
+  // is the same entry in two years, which is visible and easy to undo. A silent
+  // deletion is neither.
+  const commit = () => {
+    const saved = opts.save(newYear);
+    if (!saved) { toast('Could not file this under ' + newYear + '. Nothing was changed.', 'warn'); return; }
+    if (moving) opts.remove(opts.livesIn);
+  };
+  if (store.isYearLoaded(newYear)) commit();
+  else store.loadYear(newYear).then(commit)
+    .catch(() => toast('Could not open ' + newYear + '. Nothing was changed.', 'warn'));
   return newYear;
 }
 function yearOfPaycheck(p) { const m = /^(\d{4})/.exec((p && p.payDate) || ''); return m ? +m[1] : activeYear; }
