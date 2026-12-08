@@ -45,6 +45,23 @@ computed client-side; nothing derived is stored.
 
 ## Changelog
 
+### v1.0.168 — Other income: Source and Type stop fighting
+
+Logging an inheritance meant finding that “Inheritance” was offered in the Type
+box but not in the Source dropdown, so it had to be added by hand — and then
+it was unclear which of the two the app actually used.
+
+Three changes. The Other category now ships with the sources it was already
+suggesting as types: Inheritance, Refund, Stimulus and Winnings alongside the
+existing ones. Picking a Source fills in Type for you when Type is empty, so
+the two agree without extra typing — and the Description box stays right beside
+Type, which is where the specifics belong (the case name, whose estate, what
+the rebate was for).
+
+And the annual grid now falls back to the Source name when Type is blank. It
+used to group by the description instead, which put two inheritance payouts
+described differently on two separate rows.
+
 ### v1.0.167 — A moved entry is never deleted before its copy lands
 
 This fixes a data-loss bug I introduced in v1.0.166. When an entry changed to a

@@ -39,7 +39,8 @@ const SEED_CHECK_TYPES = ['Regular', 'Bonus', 'Reimbursement', 'Adjustment', 'Ot
 const SEED_INCOME_GROUPS = [
   'Wages', 'Acting', 'Side Jobs', 'Dividends', 'Investments', 'Interest',
   'Passive / Affiliate', 'Rewards', 'Selling', 'Retirement / IRA',
-  { name: 'Other', subs: ['Class Action Settlement', 'Lawsuit / Settlement', 'Gift', 'Rebate'] }
+  { name: 'Other', subs: ['Class Action Settlement', 'Lawsuit / Settlement', 'Gift', 'Inheritance',
+      'Rebate', 'Refund', 'Stimulus', 'Winnings'] }
 ];
 // Expense groups seed with useful default subcategories (only applied on first
 // run — existing users keep their own lists and can add these in Settings).
@@ -119,14 +120,18 @@ function migrateIncomeSeeds(cats) {
     cats.push({ id: mkId('cat'), name: 'Retirement / IRA', order: cats.length, subs: [] });
     changed = true;
   }
-  // Ensure the "Other" income group offers a Class Action Settlement subcategory.
+  // Keep the "Other" income group's sources in step with the Type suggestions
+  // the income form offers, so Inheritance and friends don't have to be added by
+  // hand. Matched on name, so anything you already added stays as it is.
   const other = cats.find(c => norm(c.name) === 'other');
   if (other) {
     if (!Array.isArray(other.subs)) other.subs = [];
-    if (!other.subs.some(s => norm(s.name) === 'class action settlement')) {
-      other.subs.push({ id: mkId('sub'), name: 'Class Action Settlement' });
-      changed = true;
-    }
+    ['Class Action Settlement', 'Lawsuit / Settlement', 'Gift', 'Inheritance', 'Rebate', 'Refund', 'Stimulus', 'Winnings'].forEach(sn => {
+      if (!other.subs.some(s => norm(s.name) === norm(sn))) {
+        other.subs.push({ id: mkId('sub'), name: sn });
+        changed = true;
+      }
+    });
   }
   return changed;
 }

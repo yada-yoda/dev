@@ -5,7 +5,7 @@
 // sections render navigable placeholders until their phase.
 // ============================================================
 
-const VERSION = '1.0.167';
+const VERSION = '1.0.168';
 
 // Owner allowlist (client-side convenience gate). The REAL security
 // boundary is firestore.rules — this only improves UX by showing a
@@ -2743,7 +2743,11 @@ function incomeGrid(data) {
           : dividendCat
           ? (e => store.accountName(e.accountId) || (e.receivedVia || '').trim() || '(no account)')
           : otherCat
-          ? (e => (e.otherType || '').trim() || (e.description || '').trim() || '(unspecified)')
+          // Type first, then the Source (subcategory) name, then the description.
+          // Without the subcategory fallback an entry filed only by source (say
+          // Inheritance) grouped under its free-text description instead, so two
+          // inheritance payouts described differently landed on separate rows.
+          ? (e => (e.otherType || '').trim() || store.subName('income', e.categoryId, e.subId) || (e.description || '').trim() || '(unspecified)')
           : (e => store.accountName(e.accountId) || (e.notes || '').trim() || '(unspecified)');
         const byKey = new Map();
         gEntries.forEach(e => { const k = keyOf(e); if (!byKey.has(k)) byKey.set(k, []); byKey.get(k).push(e); });
@@ -3189,6 +3193,18 @@ function incomeModal(existing) {
   };
   fRwTypeSel.addEventListener('change', () => { rwTypeOtherWrap.style.display = fRwTypeSel.value === '__other' ? '' : 'none'; if (fRwTypeSel.value === '__other') fRwTypeOther.focus(); syncAcctLabel(); });
   fRwTypeOther.addEventListener('input', syncAcctLabel);
+  // Under Other, Source (subcategory) and the free-text Type field say much the
+  // same thing, so “Inheritance” appearing in one and not the other reads as two
+  // rival places to put it. Picking a source now fills Type when Type is empty,
+  // which is what the grid groups by — and the Description box stays put beside
+  // it, untouched. Type is still free text: change it and the choice sticks.
+  fSub.addEventListener('change', () => {
+    if (otWrap.style.display === 'none' || fOtType.value.trim()) return;
+    const g = s.incomeCategories.find(c => c.id === fCat.value);
+    const sub = g && (g.subs || []).find(x => x.id === fSub.value);
+    if (sub) fOtType.value = sub.name;
+  });
+
   rebuildSubs(); syncCat();
 
   // A prefill without an id (e.g. "+ Income" from a settlement) is still a NEW
@@ -4103,7 +4119,8 @@ const HELP_SECTIONS = [
       'Settings has an \u201cAdd to home screen\u201d card for opening Clover from an icon instead of a browser tab. On Android, Windows or macOS Chrome it is a single Install button. On an iPhone or iPad, Safari gives no button for this, so the card lists the three taps instead, and says so plainly rather than showing something that cannot work.',
       'Click a Category pill in List view to narrow the table to just that category — click it again (or set the dropdown back to All categories) to clear. It drives the same Category filter as the dropdown, so the two always match.',
       'In List view, each income row has a Duplicate button — a quick way to log something similar: it prefills a new entry from that row with the date set to today, so you just tweak what’s different. (Paychecks are duplicated from the Paychecks page.)',
-      'Picking certain categories reveals tailored fields (e.g. a dividend’s ticker, a reward’s program/type, an IRA distribution’s withholdings).'
+      'Picking certain categories reveals tailored fields (e.g. a dividend’s ticker, a reward’s program/type, an IRA distribution’s withholdings).',
+      'Under “Other”, Source and Type overlap on purpose: pick a Source and Type fills itself in if it is empty, and the Description box next to it is where the specifics go (the case name, whose estate, what the rebate was for). The annual grid groups Other by Type, falling back to Source, so entries land together even when their descriptions differ.'
     ] },
   { id: 'paychecks', ico: '▤', title: 'Paychecks', what: 'Your wages — the source of truth for employment income.',
     points: [
