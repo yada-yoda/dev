@@ -45,6 +45,23 @@ computed client-side; nothing derived is stored.
 
 ## Changelog
 
+### v1.0.172 — Table headers stay put
+
+Scroll a long list and the column headings now stay at the top, so you still
+know which column you are reading three hundred rows down.
+
+The headings were already meant to do this. They could not, because a table
+sits in a card that scrolls sideways to keep wide tables off the page edge, and
+a heading can only stick inside something that actually scrolls. The card grew
+with its rows, so it never scrolled, so the heading had nothing to hold on to.
+Long tables now scroll within the card instead of pushing the page down.
+
+Tables short enough to fit are untouched, and on a short screen — a phone held
+sideways — the card goes back to full height rather than becoming a letterbox.
+
+Import previews inside dialogs got the same treatment, since those are the
+rows most worth checking against a heading.
+
 ### v1.0.171 — Enter what landed, not what it started as
 
 Clover assumed the amount you type for a retirement distribution is the gross,

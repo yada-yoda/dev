@@ -270,12 +270,28 @@ button { font-family: inherit; cursor: pointer; }
 .group-actions { display: flex; gap: 6px; }
 
 /* ---------- Data table ---------- */
-.table-card { padding: 0; overflow-x: auto; }
+/* A sticky <th> anchors to its nearest SCROLLING ancestor, and this card is one:
+   overflow-x is what keeps a wide table's scrollbar inside the card instead of
+   on the page. But a card grows with its rows and so never scrolls vertically,
+   which left the header with nothing to hold on to — it scrolled away with the
+   page like any other row. Bounding the card's height gives it a real scrollport.
+   A table shorter than the limit never reaches it and is unchanged. */
+.table-card { padding: 0; overflow: auto; }
+.table-card { max-height: calc(100vh - var(--topbar-h) - 150px); }
+/* dvh so an iPhone's collapsing address bar doesn't leave the card overhanging. */
+.table-card { max-height: calc(100dvh - var(--topbar-h) - 150px); }
+/* On a short viewport (a phone held sideways) a bounded card is a letterbox.
+   Give the height back and let the page scroll normally instead. */
+@media (max-height: 620px) { .table-card { max-height: none; } }
 .data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .data-table thead th {
-  position: sticky; top: 0; background: var(--surface-2); z-index: 1;
+  position: sticky; top: 0; background: var(--surface-2); z-index: 2;
   text-align: left; font-weight: 600; color: var(--text-muted);
   padding: 11px 14px; border-bottom: 1px solid var(--border); white-space: nowrap;
+  /* Under border-collapse a sticky cell's own border detaches and scrolls off,
+     leaving the header blurring into the first row. Painting the same line as an
+     inset shadow keeps it welded to the header. */
+  box-shadow: inset 0 -1px 0 var(--border);
 }
 .data-table td { padding: 11px 14px; border-bottom: 1px solid var(--border); }
 .data-table tbody tr:last-child td { border-bottom: none; }
@@ -671,7 +687,9 @@ select.attn-empty, .inline-field select.attn-empty { border-color: #d97706; box-
 .report-gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 18px; margin-bottom: 18px; }
 .report-chart { height: 260px; position: relative; }
 .report-chart canvas { max-width: 100%; }
-.table-scroll { overflow-x: auto; }
+/* Same reasoning inside a modal, where an import preview can run to hundreds of
+   rows: bound it so its header stays readable while you check the rows. */
+.table-scroll { overflow: auto; max-height: 52dvh; }
 .io-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
 .file-btn { display: inline-flex; align-items: center; cursor: pointer; }
 .help-list { margin: 8px 0 12px 18px; padding: 0; }
