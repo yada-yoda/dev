@@ -109,7 +109,10 @@ input[type="date"]::-webkit-date-and-time-value,input[type="time"]::-webkit-date
 [data-theme="light"] .pill-where{color:#6639ba}
 [data-theme="light"] .pill-cat{color:#0f766e}
 .sup-table{width:100%;border-collapse:collapse;font-size:13px}
-.sup-table th,.sup-table td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--border);vertical-align:middle}
+.sup-table th,.sup-table td{padding:10px 8px;text-align:left;border-bottom:1px solid var(--border);vertical-align:middle}
+@media(min-width:900px){.sup-table th:first-child,.sup-table td:first-child{padding-left:4px}.sup-table th:last-child,.sup-table td:last-child{padding-right:4px}}
+/* Pills may wrap only when the table runs out of room (the floor that keeps it inside its card) */
+.sup-table .pill{white-space:normal}
 .sup-table tbody tr:last-child td{border-bottom:none}
 .sup-table th{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--text-secondary);cursor:pointer;white-space:nowrap;user-select:none}
 .sup-table th:hover{color:var(--text-primary)}
@@ -117,14 +120,20 @@ input[type="date"]::-webkit-date-and-time-value,input[type="time"]::-webkit-date
 .sup-table th.sorted{color:var(--text-primary)}.sup-table th.sorted .car{opacity:1;color:var(--accent)}
 .sup-table tbody tr{cursor:pointer}
 .sup-table tbody tr:hover{background:var(--bg-tertiary)}
-.sup-table td.sup-mono{font-family:'JetBrains Mono',monospace;color:var(--success);white-space:nowrap}
-.sup-table td.sup-act{white-space:nowrap;text-align:right}
+.sup-table td.sup-mono{font-family:'JetBrains Mono',monospace;color:var(--success);white-space:nowrap;text-align:right}
+.sup-table th.sup-num{text-align:right}
+/* Row actions (Reorder / Amazon / Start / Finish) wrap as one right-aligned group instead of
+   forcing the table wider than its card; in table mode they stack so the column stays narrow. */
+.sup-table td.sup-act{text-align:right}
+.sup-acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}.sup-acts .btn{white-space:nowrap}
+@media(min-width:900px){.sup-acts{flex-direction:column;align-items:flex-end}}
 .sup-toolbar{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;margin-bottom:10px}
 .sup-sortbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1 1 auto;min-width:0}
 .sup-sortbar .range-seg{flex-shrink:1;min-width:0}
 .sup-colbtn{margin-left:auto;white-space:nowrap}
-@media(min-width:721px){.sup-sortbar{display:none}}
-@media(max-width:720px){
+/* Card-stack below 900px: the 7-column table needs ~830px, which narrower windows don't have */
+@media(min-width:900px){.sup-sortbar{display:none}}
+@media(max-width:899px){
   .sup-table thead{display:none}
   .sup-table,.sup-table tbody,.sup-table tr,.sup-table td{display:block;width:100%}
   .sup-table tr{border:1px solid var(--border);border-radius:12px;margin-bottom:10px;padding:8px 12px;background:var(--bg-tertiary)}
@@ -147,14 +156,22 @@ input[type="date"]::-webkit-date-and-time-value,input[type="time"]::-webkit-date
 .tag-grid{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
 .tag{padding:7px 15px;border-radius:20px;border:1px solid var(--border);background:transparent;color:var(--text-secondary);font-size:13px;cursor:pointer;transition:all .2s;font-family:inherit}
 .tag.active{border-color:var(--accent);background:var(--accent);color:var(--on-accent);font-weight:600}
-.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:18px}
-.stat-card{text-align:center;padding:16px}.stat-value{font-size:26px;font-weight:700;font-family:'JetBrains Mono',monospace}.stat-label{font-size:12px;color:var(--text-secondary);margin-top:4px}
+/* Stat tiles: one row of --n columns (set per grid). Phones get 2 columns and a lone last tile
+   spans the row; 5 tiles between phone and wide go 3 over 2 on a 6-track grid (class n5). */
+.stats-grid{display:grid;grid-template-columns:repeat(var(--n,4),minmax(0,1fr));gap:12px;margin-bottom:18px}
+.stat-card{text-align:center;padding:16px;container-type:inline-size}
+/* Value shrinks with its tile (money like $12,345.67 fit a phone tile); anywhere-wrap is the floor */
+.stat-value{font-size:26px;font-size:clamp(18px,17cqi,26px);font-weight:700;font-family:'JetBrains Mono',monospace;overflow-wrap:anywhere}.stat-label{font-size:12px;color:var(--text-secondary);margin-top:4px}
 .chip{padding:4px 12px;border-radius:12px;font-size:12px;background:rgba(244,162,97,.13);color:var(--accent);display:inline-block}
 .chip-2{padding:4px 12px;border-radius:12px;font-size:12px;background:rgba(45,212,191,.13);color:var(--accent-2);display:inline-block}
 .chip-p{padding:4px 12px;border-radius:12px;font-size:12px;background:rgba(163,113,247,.13);color:var(--accent-purple);display:inline-block}
 .entry-row{padding:13px;border-radius:12px;background:var(--bg-tertiary);margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
 .entry-row.clickable{cursor:pointer;transition:border-color .2s;border:1px solid transparent}.entry-row.clickable:hover{border-color:var(--accent)}
-/* Right rail (Call + price): an empty price slot that is alone in the rail takes no space, so it never wraps into a blank line on phones */
+/* Care rows: text column + right rail (Call / actions + a fixed price slot) that stays right-anchored when it wraps */
+.row-main{flex:1 1 180px;min-width:0;overflow-wrap:anywhere}
+.row-rail{display:flex;align-items:center;gap:12px;flex-shrink:0;margin-left:auto}
+.row-cost{font-family:'JetBrains Mono',monospace;color:var(--success);min-width:68px;text-align:right}
+/* An empty price slot that is alone in the rail takes no space, so it never wraps into a blank line on phones */
 .row-rail>.row-cost:only-child:empty{display:none}
 .grid-2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}.grid-3{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);gap:12px}.grid-auto{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}
 .auth-banner{padding:11px 20px;background:var(--bg-tertiary);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:13px}
@@ -181,7 +198,15 @@ input[type="date"]::-webkit-date-and-time-value,input[type="time"]::-webkit-date
 .quick-btn:hover{transform:translateY(-2px);border-color:var(--accent)}
 .quick-btn .qi{font-size:26px;display:flex;align-items:center;justify-content:center;height:28px}.quick-btn .qi .msi{width:27px;height:27px}
 /* Status cards */
-.status-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.status-grid{display:grid;grid-template-columns:repeat(var(--n,4),minmax(0,1fr));gap:10px;margin-bottom:14px}
+@media(max-width:600px){
+  .stats-grid,.status-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .stats-grid>:last-child:nth-child(odd),.status-grid>:last-child:nth-child(odd){grid-column:1/-1}
+}
+@media(min-width:601px) and (max-width:899px){
+  .stats-grid.n5{grid-template-columns:repeat(6,minmax(0,1fr))}
+  .stats-grid.n5>*{grid-column:span 2}.stats-grid.n5>:nth-child(n+4){grid-column:span 3}
+}
 .status-card{padding:14px;border-radius:13px;background:var(--bg-tertiary);border:1px solid var(--border)}
 .status-card .sc-label{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--text-secondary);display:flex;align-items:center;gap:6px}
 .status-card .sc-val{font-size:18px;font-weight:700;margin-top:5px;font-family:'JetBrains Mono',monospace}
@@ -191,7 +216,10 @@ input[type="date"]::-webkit-date-and-time-value,input[type="time"]::-webkit-date
 .tl-icon{width:34px;height:34px;border-radius:9px;background:var(--bg-tertiary);display:flex;align-items:center;justify-content:center;font-size:17px;flex-shrink:0}
 .tl-acts{display:flex;gap:6px;align-self:center}
 .tl-time{font-size:11px;color:var(--text-secondary);font-family:'JetBrains Mono',monospace}
-.reminder{padding:11px 14px;border-radius:11px;margin-bottom:8px;display:flex;align-items:center;gap:10px;font-size:13px;border:1px solid var(--border);background:var(--bg-tertiary)}
+.reminder{padding:11px 14px;border-radius:11px;margin-bottom:8px;display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:13px;border:1px solid var(--border);background:var(--bg-tertiary)}
+/* Reminder text keeps a readable width; its buttons wrap below it as one right-aligned group */
+.rem-text{flex:1 1 140px;min-width:0;overflow-wrap:anywhere}
+.rem-acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-left:auto}
 .reminder.due{border-color:rgba(210,153,34,.35);background:rgba(210,153,34,.08)}
 .reminder.over{border-color:rgba(248,81,73,.35);background:rgba(248,81,73,.08)}
 .subtab{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}
@@ -304,7 +332,7 @@ input[type="date"]::-webkit-date-and-time-value,input[type="time"]::-webkit-date
 // ═══════════════════════════════════════════════
 // VERSION
 // ═══════════════════════════════════════════════
-const APP_VERSION = 'v0.99.0';
+const APP_VERSION = 'v0.100.0';
 // Google Analytics 4 measurement ID for PawPrints. Paste the dedicated property's
 // "G-XXXXXXXXXX" id here to turn analytics on; empty = analytics fully off. Tracking is
 // anonymous (anonymize_ip, no personal data) and is skipped entirely in demo mode.
@@ -341,6 +369,7 @@ const ICONS = {
   add:{ vb:'0 -960 960 960', d:'M450-450H200v-60h250v-250h60v250h250v60H510v250h-60v-250Z' },
   edit:{ vb:'0 -960 960 960', d:'M180-180h44l472-471-44-44-472 471v44Zm-60 60v-128l575-574q8-8 19-12.5t23-4.5q11 0 22 4.5t20 12.5l44 44q9 9 13 20t4 22q0 11-4.5 22.5T823-694L248-120H120Zm659-617-41-41 41 41Zm-105 64-22-22 44 44-22-22Z' },
   download:{ vb:'0 -960 960 960', d:'M480-313 287-506l43-43 120 120v-371h60v371l120-120 43 43-193 193ZM220-160q-24 0-42-18t-18-42v-143h60v143h520v-143h60v143q0 24-18 42t-42 18H220Z' },
+  mail:{ vb:'0 -960 960 960', d:'M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h640q33 0 56.5 23.5T880-720v480q0 33-23.5 56.5T800-160H160Zm320-280L160-640v400h640v-400L480-440Zm0-80 320-200H160l320 200ZM160-640v-80 400-320Z' },
   call:{ vb:'0 -960 960 960', d:'M795-120q-116 0-236.5-56T335-335Q232-438 176-558.5T120-795q0-19.29 12.86-32.14Q145.71-840 165-840h140q14 0 24 10t14 25l26.93 125.64Q372-665 369.5-653.5t-10.73 19.73L259-533q26 44 55 82t64 72q37 38 78 69.5t86 55.5l95-98q10-11 23.15-15 13.15-4 25.85-2l119 26q15 4 25 16.04 10 12.05 10 26.96v135q0 19.29-12.86 32.14Q814.29-120 795-120ZM229-588l81-82-23-110H180q2 42 13.5 88.5T229-588Zm369 363q41 19 89 31t93 14v-107l-103-21-79 83ZM229-588Zm369 363Z' },
   share:{ vb:'0 -960 960 960', d:'M686-80q-47.5 0-80.75-33.25T572-194q0-8 5-34L278-403q-16.28 17.34-37.64 27.17Q219-366 194-366q-47.5 0-80.75-33T80-480q0-48 33.25-81T194-594q24 0 45 9.3 21 9.29 37 25.7l301-173q-2-8-3.5-16.5T572-766q0-47.5 33.25-80.75T686-880q47.5 0 80.75 33.25T800-766q0 47.5-33.25 80.75T686-652q-23.27 0-43.64-9Q622-670 606-685L302-516q3 8 4.5 17.5t1.5 18q0 8.5-1 16t-3 15.5l303 173q16-15 36.09-23.5 20.1-8.5 43.07-8.5Q734-308 767-274.75T800-194q0 47.5-33.25 80.75T686-80Zm.04-60q22.96 0 38.46-15.54 15.5-15.53 15.5-38.5 0-22.96-15.54-38.46-15.53-15.5-38.5-15.5-22.96 0-38.46 15.54-15.5 15.53-15.5 38.5 0 22.96 15.54 38.46 15.53 15.5 38.5 15.5Zm-492-286q22.96 0 38.46-15.54 15.5-15.53 15.5-38.5 0-22.96-15.54-38.46-15.53-15.5-38.5-15.5-22.96 0-38.46 15.54-15.5 15.53-15.5 38.5 0 22.96 15.54 38.46 15.53 15.5 38.5 15.5ZM724.5-727.54q15.5-15.53 15.5-38.5 0-22.96-15.54-38.46-15.53-15.5-38.5-15.5-22.96 0-38.46 15.54-15.5 15.53-15.5 38.5 0 22.96 15.54 38.46 15.53 15.5 38.5 15.5 22.96 0 38.46-15.54ZM686-194ZM194-480Zm492-286Z' },
 };
@@ -354,6 +383,14 @@ const REMINDER_TYPES = [
 ];
 function reminderIcon(t){ const r = REMINDER_TYPES.find(x=>x.label===t); return r ? r.emoji : '📌'; }
 function svgIcon(key, px){ const i = ICONS[key]; if(!i) return ''; const sz = px ? ' width="'+px+'" height="'+px+'"' : ''; return '<svg class="msi" viewBox="'+i.vb+'" fill="currentColor"'+sz+' aria-hidden="true"><path d="'+i.d+'"/></svg>'; }
+// The one Call button (grooming, records, contacts, vet panel): icon + label, never opens the row it sits in.
+// `label` defaults to "Call"; the vet panel passes the number itself.
+function callBtn(phone, who, label){
+  const tel = String(phone||'').replace(/[^0-9+]/g,''); if(!tel) return '';
+  return '<a class="btn btn-sm btn-accent" href="tel:'+esc(tel)+'" onclick="event.stopPropagation()" title="Call '+esc(who||phone).replace(/"/g,'&quot;')+'">'+svgIcon('call',15)+' '+esc(label||'Call')+'</a>';
+}
+// Right rail for a Care row: optional controls, then the fixed-width price slot (empty when no cost).
+function rowRail(inner, cost){ return '<div class="row-rail">'+(inner||'')+'<div class="row-cost">'+(cost?money(cost):'')+'</div></div>'; }
 function iconFor(e, px){ return EMOJI_ICON[e] ? svgIcon(EMOJI_ICON[e], px) : (e||''); }
 
 // ═══════════════════════════════════════════════
@@ -912,7 +949,11 @@ function initFirebase(){
         ensureFirestore().then(() => loadFromFirestore()).then(() => { markStandaloneUse(); if(cloudDirty) saveToFirestore(); if(typeof syncReorderPrefs==='function') syncReorderPrefs(true); if(typeof syncRecapPrefs==='function') syncRecapPrefs(true); if(gcalAccessToken && data.settings.gcalSyncPending) syncToGoogleCalendar(); /* a pending flag pulled from another device */ }).catch(e => console.warn('firestore load failed:', e)); checkGcalConnection();
       }
       else {
+        // Signed out while viewing a shared dog: memory still holds that owner's doc. Reset it to
+        // this device's own copy (the shared_uid key stays, so signing back in reopens the share).
+        const hadShared = !!(sharedLoadedUid || sharedOwnerUid);
         gcalAccessToken = null; gcalPersistent = false; sharedOwnerUid = null; sharedOwnerName = ''; sharedAccess = ''; sharedLoadedUid = null;
+        if(hadShared) restoreOwnData();
         if(pendingShareCode) showToast('👋 Sign in with Google, using the email the invite went to, to open the shared dog');
       }
     });
@@ -1099,7 +1140,7 @@ async function loadFromFirestore(quiet){
       // there, so this device is marked dirty to push its copy back.
       const tomb = mergeTombstones(d.deleted);
       let pulled = 0, keptNewer = 0; // records the cloud had that this device didn't; local copies newer than the cloud's
-      const found = [];
+      const found = [], localOnlyIds = [];
       SYNC_COLLECTIONS.forEach(k => {
         const localById = new Map((data[k]||[]).filter(x => x && x.id).map(x => [x.id, x]));
         const remote = (d[k] || []).filter(r => r && !tomb[r.id]).map(r => {
@@ -1110,11 +1151,18 @@ async function loadFromFirestore(quiet){
         const remoteIds = new Set(remote.map(r=>r.id)), localIds = new Set((data[k]||[]).map(x=>x.id));
         pulled += remote.filter(r => !localIds.has(r.id)).length;
         const localOnly = (data[k]||[]).filter(x => !remoteIds.has(x.id) && !tomb[x.id]);
+        localOnly.forEach(x => { if(x && x.id) localOnlyIds.push([k, x.id]); });
         data[k] = [...remote, ...localOnly];
       });
       const conflicts = logConflicts(found);
-      if(keptNewer || conflicts) setCloudDirty(true);
       pruneAged();
+      // Records only this device has (the cloud lacks the id and no tombstone covers it) were
+      // never uploaded or were overwritten by a stale device: push them now, not on the next
+      // save. Counted after pruneAged so an expired draft/trash item can't trigger a push. The
+      // payload is the whole doc, so once pushed they are remote on the next load: no loop.
+      const liveIds = {};
+      const localOnlyKept = localOnlyIds.filter(([k, id]) => (liveIds[k] = liveIds[k] || new Set((data[k]||[]).map(x => x && x.id))).has(id)).length;
+      if(keptNewer || conflicts || localOnlyKept) setCloudDirty(true);
       data.gcalEvents = Object.assign({}, d.gcalEvents||{}, data.gcalEvents||{});
       data.settings = Object.assign({}, d.settings||{}, data.settings||{});
       if(d.sharedWith) data.sharedWith = d.sharedWith;
@@ -1126,7 +1174,7 @@ async function loadFromFirestore(quiet){
       // so every device derives the same result, and stamping them would make each device's
       // migrated copy "newer" in turn and churn records across devices.
       backfillVetContacts(); migrateFeedItems(); migrateMedDoses(); migrateMedDosesFromAudit(); migrateMeasurements(); seedWalkBadges(); saveLocal(); render();
-      if(keptNewer || conflicts) saveToFirestore(); // put this device's newer copies (and any conflict entries) in the cloud now
+      if(keptNewer || conflicts || localOnlyKept) saveToFirestore(); // put this device's newer/only copies (and any conflict entries) in the cloud now
       if(!quiet) showToast('✅ Synced from cloud');
       else if(pulled) showToast('⬇️ Synced '+pulled+' item'+(pulled===1?'':'s')+' from your other devices');
     } else if(shared){
@@ -1322,12 +1370,17 @@ function exitSharedProfile(silent){
   if(!sharedOwnerUid) return;
   sharedOwnerUid = null; sharedOwnerName = ''; sharedAccess = ''; sharedLoadedUid = null;
   try { localStorage.removeItem('pawprints_shared_uid'); } catch(e){}
+  restoreOwnData();
+  if(currentUser && firebaseReady) loadFromFirestore();
+  if(!silent) showToast('Back to your own dogs');
+}
+// Drop whatever another owner's doc left in memory and reload this device's own copy, so no
+// foreign record can be merged into (or saved over) the user's own data later.
+function restoreOwnData(){
   data = JSON.parse(JSON.stringify(DATA_DEFAULTS));
   loadLocal();
   if(data.pets.length && !data.activePetId) data.activePetId = data.pets[0].id;
   render();
-  if(currentUser && firebaseReady) loadFromFirestore();
-  if(!silent) showToast('Back to your own dogs');
 }
 
 // ═══════════════════════════════════════════════
@@ -1520,23 +1573,25 @@ function toggleIllnessSort(){ illnessSortAsc = !illnessSortAsc; render(); }
 function dateSortBtn(fn, asc){ return '<div style="display:flex;justify-content:flex-end;margin-bottom:8px"><button class="btn btn-sm" onclick="'+fn+'()" title="Toggle sort order by date">Date '+(asc?'↑ oldest first':'↓ newest first')+'</button></div>'; }
 function renderRecordsTab(){
   const recs = petArr('records').slice().sort((a,b)=> recordSortAsc ? (a.date||'').localeCompare(b.date||'') : (b.date||'').localeCompare(a.date||''));
-  let html = canManage()?'<div class="card" style="text-align:center;padding:18px"><button class="btn-primary" style="max-width:320px" onclick="recordModal()">+ Add medical record</button></div>':'';
+  const mg = canManage();
+  let html = mg?'<div class="card" style="text-align:center;padding:18px"><button class="btn-primary" style="max-width:300px" onclick="recordModal()">+ Add medical record</button></div>':'';
   if(recs.length){
     html += dateSortBtn('toggleRecordSort', recordSortAsc);
     html += '<div class="card">'+recs.map(r=>{
       const nd = r.nextDue ? untilStr(r.nextDue) : null;
       const due = nd ? (nd.past ? '<span style="color:var(--danger);font-weight:600">due again '+nd.text+'</span>' : '<span style="color:'+(nd.days<=30?'var(--warning)':'var(--text-secondary)')+'">due again '+nd.text+'</span>') : '';
-      const meta = [recProvider(r), r.recordNo?('#'+r.recordNo):'', r.cost?money(r.cost):'', r.nextDue?'next due '+fmtDate(r.nextDue):''].filter(Boolean).join(' · ');
+      const meta = [recProvider(r), r.recordNo?('#'+r.recordNo):'', r.nextDue?'next due '+fmtDate(r.nextDue):''].filter(Boolean).join(' · ');
       const addr = fullAddr(r);
       const vax = r.vaccineType ? ' <span class="chip-2" style="font-size:10px">'+esc(r.vaccineType)+'</span>' : '';
       const when = fmtDate(r.date) + (r.time?' '+fmtClock(r.time):'') + relSuffix(r.date);
-      return '<div class="entry-row"><div style="flex:1;min-width:0"><div style="font-weight:600">'+esc(r.name||r.type||'Record')+' <span class="chip-p" style="font-size:10px">'+esc(r.type||'Record')+'</span>'+vax+'</div>'
+      // Whole row opens the editor (like vet / grooming); the Edit button stays as the explicit control.
+      return '<div class="entry-row'+(mg?' clickable" onclick="recordModal(\''+r.id+'\')':'')+'"><div class="row-main"><div style="font-weight:600">'+esc(r.name||r.type||'Record')+' <span class="chip-p" style="font-size:10px">'+esc(r.type||'Record')+'</span>'+vax+'</div>'
         +'<div style="font-size:12px;color:var(--text-secondary)">'+esc(when)+(meta?' · '+esc(meta):'')+'</div>'
         +((r.testedFor||r.result)?'<div style="font-size:12px;color:var(--text-secondary)">'+[r.testedFor&&('Tested for '+r.testedFor), r.result&&('result: '+r.result)].filter(Boolean).map(esc).join(' · ')+'</div>':'')
         +(addr?'<div style="font-size:12px;color:var(--text-secondary)">'+esc(addr)+'</div>':'')
         +(due?'<div style="font-size:12px;margin-top:3px">'+due+'</div>':'')
         +(r.notes?'<div style="font-size:12px;color:var(--text-secondary);font-style:italic;margin-top:2px">'+esc(r.notes)+'</div>':'')
-        +'</div><div style="display:flex;gap:6px;flex-shrink:0;align-items:center">'+(r.phone?'<a class="btn btn-sm btn-accent" href="tel:'+esc(r.phone)+'" title="Call">'+svgIcon('call',15)+'</a>':'')+(canManage()?'<button class="btn btn-sm" onclick="recordModal(\''+r.id+'\')">Edit</button>':'')+'</div></div>';
+        +'</div>'+rowRail(callBtn(r.phone, recProvider(r)||'the provider')+(mg?'<button class="btn btn-sm" onclick="event.stopPropagation();recordModal(\''+r.id+'\')">Edit</button>':''), r.cost)+'</div>';
     }).join('')+'</div>';
   } else html += '<div class="card empty"><div class="ico">'+svgIcon('records',46)+'</div><p style="color:var(--text-secondary)">Keep a history of vaccinations, surgeries, lab work, dental, microchip and more. Add a "next due" date on a vaccine and it shows up in reminders and on the calendar.</p></div>';
   return html;
@@ -1796,7 +1851,7 @@ function settingsListsHTML(){
   h += listEditor('Grooming services', 'groomservice', s.customGroomServices||[], GROOM_SERVICES, 'Shows up as a service tag when you log grooming.');
   const favs = s.walkFavorites || [];
   h += '<div style="margin-bottom:8px"><div class="label" style="margin-bottom:4px">Favorite walk routes</div>'
-    + (favs.length ? favs.map((f,i)=>'<div class="entry-row" style="padding:6px 12px;margin-bottom:6px"><span style="font-size:13px;word-break:break-word">'+esc((f.from||'?')+' → '+(f.to||'?'))+'</span><button class="btn btn-sm btn-danger" onclick="removeWalkFavorite('+i+')">Remove</button></div>').join('') : '<p style="font-size:12px;color:var(--text-secondary)">Save routes from the walk form (★ checkbox).</p>')
+    + (favs.length ? favs.map((f,i)=>'<div class="entry-row" style="padding:6px 12px;margin-bottom:6px"><span style="font-size:13px;word-break:break-word;flex:1;min-width:0">'+esc((f.from||'?')+' → '+(f.to||'?'))+'</span><button class="btn btn-sm btn-danger" onclick="removeWalkFavorite('+i+')">Remove</button></div>').join('') : '<p style="font-size:12px;color:var(--text-secondary)">Save routes from the walk form (★ checkbox).</p>')
     + '</div>';
   return h;
 }
@@ -1999,7 +2054,7 @@ function settingsSharingHTML(){
   h += '<div style="margin-top:12px">' + (cols.length
     ? cols.map(c => {
         const exp = c.until && c.until < todayISO();
-        return '<div class="entry-row" style="padding:8px 12px;margin-bottom:6px"><div style="min-width:0"><div style="font-size:13px;word-break:break-all;font-weight:600">'+esc(c.email)+'</div>'
+        return '<div class="entry-row" style="padding:8px 12px;margin-bottom:6px"><div style="flex:1;min-width:0"><div style="font-size:13px;word-break:break-all;font-weight:600">'+esc(c.email)+'</div>'
           + '<div style="font-size:11px;color:var(--text-secondary)">'+esc(c.role||'')+' · '+esc(SHARE_ACCESS_LABEL[c.access]||c.access||'')+(c.until?' · '+(exp?'<span style="color:var(--danger)">ended '+fmtDate(c.until)+'</span>':'until '+fmtDate(c.until)):'')+'</div></div>'
           + '<button class="btn btn-sm btn-danger" onclick="removeCollaborator(\''+esc(c.email)+'\')">Remove</button></div>';
       }).join('')
@@ -2891,7 +2946,7 @@ function renderRemindersPanel(){
   if(!activePet()){ panel.innerHTML = head+'<div style="font-size:13px;color:var(--text-secondary)">Add a dog to see reminders.</div>'; return; }
   const rem = getReminders();
   if(!rem.length){ panel.innerHTML = head+'<div style="font-size:13px;color:var(--text-secondary)">All caught up — nothing due right now.</div>'; return; }
-  panel.innerHTML = head + rem.map(r=>'<div class="reminder '+(r.over?'over':'due')+'"><span style="display:inline-flex">'+iconFor(r.icon,18)+'</span><span style="flex:1;min-width:0">'+esc(r.text)+'</span>'+(r.act||'')+'</div>').join('');
+  panel.innerHTML = head + rem.map(r=>'<div class="reminder '+(r.over?'over':'due')+'"><span style="display:inline-flex">'+iconFor(r.icon,18)+'</span><span class="rem-text">'+esc(r.text)+'</span>'+(r.act?'<span class="rem-acts">'+r.act+'</span>':'')+'</div>').join('');
 }
 function toggleRemindersPanel(ev){
   if(ev) ev.stopPropagation();
@@ -4755,7 +4810,7 @@ function renderToday(){
   // daily routine checklist (opt-in)
   html += renderRoutineCard();
   // status
-  html += '<div class="card"><h3 class="section-title">Status</h3><div class="status-grid">'
+  html += '<div class="card"><h3 class="section-title">Status</h3><div class="status-grid" style="--n:4">'
     + statusCard('Last fed',svgIcon('fed',16),fed?fed.dateTime:null,12)
     + statusCard('Water refilled',svgIcon('water',16),water?water.dateTime:null,null)
     + pottySplitCard()
@@ -4770,7 +4825,7 @@ function renderToday(){
   html += '</div><div>';
   // reminders
   const rem = getReminders();
-  if(rem.length) html += '<div class="card"><h3 class="section-title">'+svgIcon('schedule',18)+' Reminders</h3>'+rem.map(r=>'<div class="reminder '+(r.over?'over':'due')+'"><span style="font-size:17px;display:inline-flex">'+iconFor(r.icon,18)+'</span><span style="flex:1;min-width:0">'+esc(r.text)+'</span>'+(r.act||'')+'</div>').join('')+'</div>';
+  if(rem.length) html += '<div class="card"><h3 class="section-title">'+svgIcon('schedule',18)+' Reminders</h3>'+rem.map(r=>'<div class="reminder '+(r.over?'over':'due')+'"><span style="font-size:17px;display:inline-flex">'+iconFor(r.icon,18)+'</span><span class="rem-text">'+esc(r.text)+'</span>'+(r.act?'<span class="rem-acts">'+r.act+'</span>':'')+'</div>').join('')+'</div>';
   // journal flashbacks
   html += renderOnThisDay();
   // today timeline
@@ -5032,7 +5087,7 @@ function renderProfile(){
   html += renderContacts();
   // multi-dog management
   html += '<div class="card"><h3 class="section-title">'+svgIcon('profile',18)+' Your dogs</h3>'
-    + data.pets.map(pt=>'<div class="entry-row'+(pt.id===p.id?'':' clickable')+'"'+(pt.id===p.id?'':' onclick="selectPet(\''+pt.id+'\')"')+'><div style="display:flex;align-items:center;gap:10px">'+(pt.photo?'<img src="'+pt.photo+'" style="width:32px;height:32px;border-radius:50%;object-fit:cover">':'<span style="font-size:22px">🐾</span>')+'<div><div style="font-weight:600">'+esc(pt.name)+(pt.id===p.id?' <span class="chip-2" style="font-size:10px">active</span>':'')+'</div><div style="font-size:12px;color:var(--text-secondary)">'+esc(pt.breed||'')+'</div></div></div>'+(canManage()?'<button class="btn btn-sm" onclick="event.stopPropagation();petModal(\''+pt.id+'\')">Edit</button>':'')+'</div>').join('')
+    + data.pets.map(pt=>'<div class="entry-row'+(pt.id===p.id?'':' clickable')+'"'+(pt.id===p.id?'':' onclick="selectPet(\''+pt.id+'\')"')+'><div style="display:flex;align-items:center;gap:10px;flex:1;min-width:0">'+(pt.photo?'<img src="'+pt.photo+'" style="width:32px;height:32px;border-radius:50%;object-fit:cover;flex-shrink:0">':'<span style="font-size:22px">🐾</span>')+'<div style="min-width:0;overflow-wrap:anywhere"><div style="font-weight:600">'+esc(pt.name)+(pt.id===p.id?' <span class="chip-2" style="font-size:10px">active</span>':'')+'</div><div style="font-size:12px;color:var(--text-secondary)">'+esc(pt.breed||'')+'</div></div></div>'+(canManage()?'<button class="btn btn-sm" onclick="event.stopPropagation();petModal(\''+pt.id+'\')">Edit</button>':'')+'</div>').join('')
     + (canManage()?'<button class="btn" style="border-style:dashed;margin-top:6px" onclick="petModal()">+ Add another dog</button>':'')+'</div>';
   return html;
 }
@@ -5122,7 +5177,7 @@ function healthTimelineItems(){
 function renderHealthTimeline(){
   const items = healthTimelineItems();
   if(!items.length) return '<p style="color:var(--text-secondary);font-size:14px">Vet visits, grooming, illnesses, meds and records will appear here as a history.</p>';
-  return items.slice(0,40).map(it => '<div class="timeline-item'+(it.canOpen?' clickable':'')+'"'+(it.canOpen?' onclick="'+it.open+'"':'')+'><div class="tl-icon">'+iconFor(it.icon,20)+'</div><div style="flex:1"><div style="font-weight:600;font-size:14px">'+esc(it.title)+'</div>'+(it.sub?'<div style="font-size:12px;color:var(--text-secondary)">'+esc(it.sub)+'</div>':'')+(it.notes?'<div style="font-size:12px;color:var(--text-secondary);font-style:italic;margin-top:2px">'+esc(it.notes)+'</div>':'')+'<div class="tl-time">'+fmtDate(it.date)+relSuffix(it.date)+'</div></div></div>').join('');
+  return items.slice(0,40).map(it => '<div class="timeline-item'+(it.canOpen?' clickable':'')+'"'+(it.canOpen?' onclick="'+it.open+'"':'')+'><div class="tl-icon">'+iconFor(it.icon,20)+'</div><div style="flex:1;min-width:0;overflow-wrap:anywhere"><div style="font-weight:600;font-size:14px">'+esc(it.title)+'</div>'+(it.sub?'<div style="font-size:12px;color:var(--text-secondary)">'+esc(it.sub)+'</div>':'')+(it.notes?'<div style="font-size:12px;color:var(--text-secondary);font-style:italic;margin-top:2px">'+esc(it.notes)+'</div>':'')+'<div class="tl-time">'+fmtDate(it.date)+relSuffix(it.date)+'</div></div></div>').join('');
 }
 function renderContacts(){
   const cs = data.contacts || [];
@@ -5131,13 +5186,12 @@ function renderContacts(){
   else html += cs.map(c=>{
     const title = c.name || c.org || 'Contact';
     const sub = [c.org && c.org!==title ? c.org : '', c.phone, c.email].filter(Boolean).join(' · ');
-    const tel = (c.phone||'').replace(/[^0-9+]/g,'');
     return '<div class="entry-row" style="flex-direction:column;align-items:stretch;gap:10px">'
       +'<div><div style="font-weight:600;word-break:break-word">'+esc(title)+' <span class="chip-2" style="font-size:10px">'+esc(c.role||'')+'</span></div>'
       +(sub?'<div style="font-size:12px;color:var(--text-secondary);word-break:break-word">'+esc(sub)+'</div>':'')
       +(fullAddr(c)?'<div style="font-size:12px;color:var(--text-secondary);word-break:break-word">'+esc(fullAddr(c))+'</div>':'')+'</div>'
       +'<div style="display:flex;gap:6px;flex-wrap:wrap">'
-      +(tel?'<a class="btn btn-sm btn-accent" href="tel:'+esc(tel)+'">'+svgIcon('call',15)+' Call</a>':'')
+      +callBtn(c.phone, title)
       +'<button class="btn btn-sm" onclick="downloadVCard(\''+c.id+'\')" title="Download contact card">'+svgIcon('download',15)+' vCard</button>'
       +'<button class="btn btn-sm" onclick="shareVCard(\''+c.id+'\')" title="Share">Share</button>'
       +(canManage()?'<button class="btn btn-sm" onclick="contactModal(\''+c.id+'\')">Edit</button>':'')
@@ -5239,7 +5293,7 @@ function renderCalendar(){
   const upcoming = events.filter(e => { const d = (e.date||'').slice(0,10); return e.record ? d > todayK : d >= todayK; }).slice(0,12);
   html += '<div class="card"><h3 class="section-title">Upcoming</h3>';
   if(!upcoming.length) html += '<p style="color:var(--text-secondary);font-size:14px">Nothing scheduled. Add a vet visit, grooming, or med to populate the calendar.</p>';
-  else html += upcoming.map(e=>'<div class="entry-row clickable" onclick="'+e.open+'"><div><div style="font-weight:600;font-size:14px">'+iconFor(e.icon,16)+' '+esc(e.title.replace(/^\S+\s/,''))+'</div><div style="font-size:12px;color:var(--text-secondary)">'+esc(e.type)+(e.time?' · '+fmtClock(e.time):'')+'</div></div><div class="tl-time">'+fmtDate(e.date)+(e.time?'<br>'+fmtClock(e.time):'')+'</div></div>').join('');
+  else html += upcoming.map(e=>'<div class="entry-row clickable" onclick="'+e.open+'"><div style="flex:1;min-width:0;overflow-wrap:anywhere"><div style="font-weight:600;font-size:14px">'+iconFor(e.icon,16)+' '+esc(e.title.replace(/^\S+\s/,''))+'</div><div style="font-size:12px;color:var(--text-secondary)">'+esc(e.type)+(e.time?' · '+fmtClock(e.time):'')+'</div></div><div class="tl-time" style="margin-left:auto;text-align:right;flex-shrink:0">'+fmtDate(e.date)+(e.time?'<br>'+fmtClock(e.time):'')+'</div></div>').join('');
   html += '</div>';
   return html;
 }
@@ -5286,10 +5340,10 @@ function vetPanel(){
   const p = activePet(); if(!p) return '';
   const blk = (title, doctor, clinic, phone, email) => {
     if(!doctor && !clinic && !phone && !email) return '';
-    const tel = (phone||'').replace(/[^0-9+]/g,'');
+    const call = callBtn(phone, doctor||clinic||'the vet', phone);
     return '<div style="padding:10px 0;border-top:1px solid var(--border)"><div style="font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--text-secondary);margin-bottom:3px">'+title+'</div>'
       + '<div style="font-weight:600">'+esc([doctor,clinic].filter(Boolean).join(' · ')||'Vet')+'</div>'
-      + ((phone||email)?'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">'+(tel?'<a class="btn btn-sm btn-accent" href="tel:'+esc(tel)+'">'+svgIcon('call',15)+' '+esc(phone)+'</a>':'')+(email?'<a class="btn btn-sm" href="mailto:'+esc(email)+'">✉️ Email</a>':'')+'</div>':'')
+      + ((phone||email)?'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">'+call+(email?'<a class="btn btn-sm" href="mailto:'+esc(email).replace(/"/g,'&quot;')+'">'+svgIcon('mail',15)+' Email</a>':'')+'</div>':'')
       + '</div>';
   };
   const primary = blk('Primary vet', p.vetDoctor, p.vetName, p.vetPhone, p.vetEmail);
@@ -5366,9 +5420,9 @@ function renderVetTab(){
     + (canManage()?'<button class="btn-primary" style="max-width:300px;flex:1;min-width:180px" onclick="vetModal()">+ Add vet visit</button>':'')
     + '<button class="btn" style="flex:1;min-width:180px;max-width:300px" onclick="vetPrepModal()" title="A summary of everything since the last visit — weight change, illnesses, unusual stools, meds — ready to show or read to the vet">📋 Vet visit prep</button></div>';
   const total = visits.reduce((s,v)=>s+(num(v.cost)||0),0);
-  if(visits.length) html += '<div class="stats-grid"><div class="card stat-card"><div class="stat-value" style="color:var(--accent)">'+visits.length+'</div><div class="stat-label">Visits</div></div><div class="card stat-card"><div class="stat-value" style="color:var(--success)">'+money(total)+'</div><div class="stat-label">Total spent</div></div></div>';
-  if(followups.length){ html += '<div class="card"><h3 class="section-title">'+svgIcon('followups',18)+' Upcoming follow-ups</h3>'+followups.map(v=>'<div class="reminder due"><span style="display:inline-flex">'+svgIcon('vet',18)+'</span><span>'+fmtDate(v.followUpDate)+relSuffix(v.followUpDate)+' — '+esc(v.reason||'Follow-up')+'</span></div>').join('')+'</div>'; }
-  const card = (v,future) => '<div class="entry-row clickable" onclick="vetModal(\''+v.id+'\')"><div><div style="font-weight:600">'+esc(v.reason||'Vet visit')+'</div><div style="font-size:12px;color:var(--text-secondary)">'+fmtDate(v.date)+(v.time?' · '+fmtClock(v.time):'')+relSuffix(v.date)+[v.vet?' · '+esc(v.vet):'',v.weight?' · '+esc(v.weight)+(activePet().weightUnit||'lb'):'',(v.lineItems&&v.lineItems.length?' · '+v.lineItems.length+' item'+(v.lineItems.length===1?'':'s'):''),(v.payMethod?' · '+esc(v.payMethod)+(((v.payMethod==='Credit card'||v.payMethod==='Debit card')&&v.ccLast4)?' '+(v.ccBrand?esc(v.ccBrand)+' ':'')+'••'+esc(v.ccLast4):''):'')].join('')+'</div></div><div style="text-align:right">'+(v.cost?'<div style="font-family:JetBrains Mono,monospace;color:var(--success)">'+money(v.cost)+'</div>':'')+'</div></div>';
+  if(visits.length) html += '<div class="stats-grid" style="--n:2"><div class="card stat-card"><div class="stat-value" style="color:var(--accent)">'+visits.length+'</div><div class="stat-label">Visits</div></div><div class="card stat-card"><div class="stat-value" style="color:var(--success)">'+money(total)+'</div><div class="stat-label">Total spent</div></div></div>';
+  if(followups.length){ html += '<div class="card"><h3 class="section-title">'+svgIcon('followups',18)+' Upcoming follow-ups</h3>'+followups.map(v=>'<div class="reminder due"><span style="display:inline-flex">'+svgIcon('vet',18)+'</span><span class="rem-text">'+fmtDate(v.followUpDate)+relSuffix(v.followUpDate)+' — '+esc(v.reason||'Follow-up')+'</span></div>').join('')+'</div>'; }
+  const card = (v,future) => '<div class="entry-row clickable" onclick="vetModal(\''+v.id+'\')"><div class="row-main"><div style="font-weight:600">'+esc(v.reason||'Vet visit')+'</div><div style="font-size:12px;color:var(--text-secondary)">'+fmtDate(v.date)+(v.time?' · '+fmtClock(v.time):'')+relSuffix(v.date)+[v.vet?' · '+esc(v.vet):'',v.weight?' · '+esc(v.weight)+(activePet().weightUnit||'lb'):'',(v.lineItems&&v.lineItems.length?' · '+v.lineItems.length+' item'+(v.lineItems.length===1?'':'s'):''),(v.payMethod?' · '+esc(v.payMethod)+(((v.payMethod==='Credit card'||v.payMethod==='Debit card')&&v.ccLast4)?' '+(v.ccBrand?esc(v.ccBrand)+' ':'')+'••'+esc(v.ccLast4):''):'')].join('')+'</div></div>'+rowRail('', v.cost)+'</div>';
   if(visits.length) html += dateSortBtn('toggleVetSort', vetSortAsc);
   if(upcoming.length) html += '<div class="card"><h3 class="section-title">Upcoming</h3>'+upcoming.map(v=>card(v,true)).join('')+'</div>';
   if(past.length) html += '<div class="card"><h3 class="section-title">History</h3>'+past.map(v=>card(v,false)).join('')+'</div>';
@@ -5386,11 +5440,11 @@ function renderGroomTab(){
     const lastGroomed = all.filter(g => (g.date||'') <= today).reduce((m,g)=> (!m || (g.date||'') > (m.date||'')) ? g : m, null);
     const nextAppt = all.filter(g => (g.date||'') > today).reduce((m,g)=> (!m || (g.date||'') < (m.date||'')) ? g : m, null);
     const relLine = d => relDaysStr(d) ? '<div class="tl-time" style="margin-top:2px">'+relDaysStr(d)+'</div>' : '';
-    html += '<div class="stats-grid"><div class="card stat-card"><div class="stat-value" style="color:var(--accent)">'+(lastGroomed?fmtDate(lastGroomed.date):'—')+'</div>'+(lastGroomed?relLine(lastGroomed.date):'')+'<div class="stat-label">Last groomed</div></div>'
+    html += '<div class="stats-grid" style="--n:'+(nextAppt?3:2)+'"><div class="card stat-card"><div class="stat-value" style="color:var(--accent)">'+(lastGroomed?fmtDate(lastGroomed.date):'—')+'</div>'+(lastGroomed?relLine(lastGroomed.date):'')+'<div class="stat-label">Last groomed</div></div>'
       + (nextAppt?'<div class="card stat-card"><div class="stat-value" style="color:var(--accent-2)">'+fmtDate(nextAppt.date)+'</div>'+relLine(nextAppt.date)+'<div class="stat-label">Next appointment</div></div>':'')
       + '<div class="card stat-card"><div class="stat-value" style="color:var(--success)">'+money(total)+'</div><div class="stat-label">Total spent</div></div></div>';
     html += dateSortBtn('toggleGroomSort', groomSortAsc);
-    html += '<div class="card">'+items.map(g=>'<div class="entry-row clickable" onclick="groomModal(\''+g.id+'\')"><div style="flex:1 1 180px;min-width:0"><div style="font-weight:600">'+(g.services&&g.services.length?esc(g.services.join(', ')):'Grooming')+'</div><div style="font-size:12px;color:var(--text-secondary)">'+fmtDate(g.date)+(g.time?' · '+fmtClock(g.time):'')+(groomDuration(g)?' · '+fmtDurMin(groomDuration(g)):'')+relSuffix(g.date)+(g.groomer?' · '+esc(g.groomer):'')+(g.lineItems&&g.lineItems.length?' · '+g.lineItems.length+' item'+(g.lineItems.length===1?'':'s'):'')+(g.payMethod?' · '+esc(g.payMethod)+(((g.payMethod==='Credit card'||g.payMethod==='Debit card')&&g.ccLast4)?' '+(g.ccBrand?esc(g.ccBrand)+' ':'')+'••'+esc(g.ccLast4):''):'')+(g.nextDueDate?' · next '+fmtDate(g.nextDueDate)+(relDaysStr(g.nextDueDate)?' ('+relDaysStr(g.nextDueDate)+')':''):'')+'</div></div><div class="row-rail" style="display:flex;align-items:center;gap:12px;flex-shrink:0;margin-left:auto">'+(g.phone?'<a class="btn btn-sm" href="tel:'+esc(g.phone)+'" onclick="event.stopPropagation()" title="Call '+esc(g.groomer||'the groomer')+'">📞 Call</a>':'')+'<div class="row-cost" style="font-family:JetBrains Mono,monospace;color:var(--success);min-width:68px;text-align:right">'+(g.cost?money(g.cost):'')+'</div></div></div>').join('')+'</div>';
+    html += '<div class="card">'+items.map(g=>'<div class="entry-row clickable" onclick="groomModal(\''+g.id+'\')"><div class="row-main"><div style="font-weight:600">'+(g.services&&g.services.length?esc(g.services.join(', ')):'Grooming')+'</div><div style="font-size:12px;color:var(--text-secondary)">'+fmtDate(g.date)+(g.time?' · '+fmtClock(g.time):'')+(groomDuration(g)?' · '+fmtDurMin(groomDuration(g)):'')+relSuffix(g.date)+(g.groomer?' · '+esc(g.groomer):'')+(g.lineItems&&g.lineItems.length?' · '+g.lineItems.length+' item'+(g.lineItems.length===1?'':'s'):'')+(g.payMethod?' · '+esc(g.payMethod)+(((g.payMethod==='Credit card'||g.payMethod==='Debit card')&&g.ccLast4)?' '+(g.ccBrand?esc(g.ccBrand)+' ':'')+'••'+esc(g.ccLast4):''):'')+(g.nextDueDate?' · next '+fmtDate(g.nextDueDate)+(relDaysStr(g.nextDueDate)?' ('+relDaysStr(g.nextDueDate)+')':''):'')+'</div></div>'+rowRail(callBtn(g.phone, g.groomer||'the groomer'), g.cost)+'</div>').join('')+'</div>';
   } else html += '<div class="card empty"><div class="ico">'+svgIcon('groom',46)+'</div><p style="color:var(--text-secondary)">No grooming logged yet.</p></div>';
   return html;
 }
@@ -5413,16 +5467,17 @@ function renderMedsTab(){
       const lastStr = m.lastGiven ? 'Last: '+fmtDate(m.lastGiven)+(m.time?' '+fmtClock(m.time):'')+relSuffix(m.lastGiven)+(m.givenBy?' by '+esc(m.givenBy):'') : '';
       const subParts = [lastStr, num(m.intervalDays)>0?'every '+parseInt(m.intervalDays,10)+'d':'', nd?'Next: '+fmtDate(nd):'', m.recordNo?'#'+esc(m.recordNo):''].filter(Boolean).join(' · ');
       const doses = medDoseLogs(m.id), histOpen = medHistOpen.has(m.id);
-      const hist = doses.length ? '<button type="button" class="btn btn-sm" id="medhist-btn-'+m.id+'" aria-expanded="'+histOpen+'" aria-controls="medhist-'+m.id+'" style="margin-top:6px;font-size:12px" onclick="toggleMedHist(\''+m.id+'\')">History ('+doses.length+')</button>'
-        + '<div id="medhist-'+m.id+'" style="'+(histOpen?'':'display:none;')+'margin-top:6px;font-size:12px;color:var(--text-secondary);line-height:1.6">'
+      const hist = doses.length ? '<button type="button" class="btn btn-sm" id="medhist-btn-'+m.id+'" aria-expanded="'+histOpen+'" aria-controls="medhist-'+m.id+'" style="margin-top:6px;font-size:12px" onclick="event.stopPropagation();toggleMedHist(\''+m.id+'\')">History ('+doses.length+')</button>'
+        + '<div id="medhist-'+m.id+'" onclick="event.stopPropagation()" style="'+(histOpen?'':'display:none;')+'margin-top:6px;font-size:12px;color:var(--text-secondary);line-height:1.6">'
         + doses.slice(0,12).map(l => '<div>'+fmtDate(l.dateTime)+' '+fmtClock(l.dateTime.slice(11,16))+relSuffix(l.dateTime)+(l.givenBy?' · by '+esc(l.givenBy):'')+'</div>').join('')
         + (doses.length>12?'<div>+ '+(doses.length-12)+' earlier — see All activity</div>':'')+'</div>' : '';
-      return '<div class="entry-row"><div style="flex:1;min-width:0"><div style="font-weight:600">'+esc(m.name)+' <span class="chip-p" style="font-size:10px">'+esc(m.kind||'')+'</span>'+doseChip+'</div><div style="font-size:12px;color:var(--text-secondary)">'+subParts+'</div><div style="font-size:12px;margin-top:3px">'+status+'</div>'+hist+'</div><div style="display:flex;flex-direction:column;gap:6px;flex-shrink:0"><button class="btn btn-sm btn-accent" onclick="giveMedNow(\''+m.id+'\')">Gave it</button><button class="btn btn-sm" onclick="medModal(\''+m.id+'\')">Edit</button></div></div>';
+      // Whole row opens the editor (like vet / grooming); Gave it and Edit stay as explicit controls.
+      return '<div class="entry-row clickable" onclick="medModal(\''+m.id+'\')"><div style="flex:1;min-width:0"><div style="font-weight:600">'+esc(m.name)+' <span class="chip-p" style="font-size:10px">'+esc(m.kind||'')+'</span>'+doseChip+'</div><div style="font-size:12px;color:var(--text-secondary)">'+subParts+'</div><div style="font-size:12px;margin-top:3px">'+status+'</div>'+hist+'</div><div style="display:flex;flex-direction:column;gap:6px;flex-shrink:0"><button class="btn btn-sm btn-accent" onclick="event.stopPropagation();giveMedNow(\''+m.id+'\')">Gave it</button><button class="btn btn-sm" onclick="event.stopPropagation();medModal(\''+m.id+'\')">Edit</button></div></div>';
     }).join('')+'</div>';
   } else if(!vetMeds.length) html += '<div class="card empty"><div class="ico">'+svgIcon('meds',46)+'</div><p style="color:var(--text-secondary)">Track heartworm, flea & tick, vaccines and get next-due reminders. Meds you buy on a vet bill (tag the line item 💊) show up here too.</p></div>';
   if(vetMeds.length){
     html += '<div class="card"><h3 class="section-title">'+svgIcon('vet',18)+' From vet &amp; grooming visits</h3>'
-      + vetMeds.map(vm => '<div class="entry-row"><div style="flex:1;min-width:0"><div style="font-weight:600">'+esc(vm.desc)+(vm.qty>1?' <span style="font-weight:400;color:var(--text-secondary)">×'+vm.qty+'</span>':'')+' <span class="chip-2" style="font-size:10px">bought at visit</span></div><div style="font-size:12px;color:var(--text-secondary)">'+esc(fmtDate(vm.date))+(vm.label?' · '+esc(vm.label):'')+' · '+money(vm.cost)+'</div></div>'+(canManage()?'<button class="btn btn-sm" onclick="'+vm.open+'">View visit</button>':'')+'</div>').join('')
+      + vetMeds.map(vm => '<div class="entry-row'+(canManage()?' clickable" onclick="'+vm.open:'')+'"><div class="row-main"><div style="font-weight:600">'+esc(vm.desc)+(vm.qty>1?' <span style="font-weight:400;color:var(--text-secondary)">×'+vm.qty+'</span>':'')+' <span class="chip-2" style="font-size:10px">bought at visit</span></div><div style="font-size:12px;color:var(--text-secondary)">'+esc(fmtDate(vm.date))+(vm.label?' · '+esc(vm.label):'')+'</div></div>'+rowRail(canManage()?'<button class="btn btn-sm" onclick="event.stopPropagation();'+vm.open+'">View visit</button>':'', vm.cost)+'</div>').join('')
       + '<p style="font-size:11px;color:var(--text-secondary);margin-top:8px">Line items tagged 💊 on a vet visit or grooming. Edit them on the visit itself.</p></div>';
   }
   return html;
@@ -5646,10 +5701,10 @@ function renderSupplies(){
   const yearStart = new Date().getFullYear()+'-01-01';
   const ytd = all.filter(i=>i.purchaseDate && i.purchaseDate >= yearStart).reduce((s,i)=>s+(num(i.cost)||0),0);
   const low = all.filter(i=>i.runningLow);
-  html += '<div class="stats-grid"><div class="card stat-card"><div class="stat-value" style="color:var(--accent)">'+all.length+'</div><div class="stat-label">Items tracked</div></div>'
+  html += '<div class="stats-grid" style="--n:3"><div class="card stat-card"><div class="stat-value" style="color:var(--accent)">'+all.length+'</div><div class="stat-label">Items tracked</div></div>'
     + '<div class="card stat-card"><div class="stat-value" style="color:var(--success)">'+money(ytd)+'</div><div class="stat-label">Spent this year</div></div>'
     + '<div class="card stat-card"><div class="stat-value" style="color:'+(low.length?'var(--warning)':'var(--text-secondary)')+'">'+low.length+'</div><div class="stat-label">Running low</div></div></div>';
-  if(low.length) html += '<div class="card"><h3 class="section-title">'+svgIcon('restock',18)+' Restock list</h3>'+low.map(i=>'<div class="reminder due"><span style="display:inline-flex">'+svgIcon('supplies',18)+'</span><span style="flex:1;min-width:0">'+esc(invDisplayName(i))+'</span>'+reorderLink(i)+'<button class="btn btn-sm" onclick="toggleLow(\''+i.id+'\')">Got it</button></div>').join('')+'</div>';
+  if(low.length) html += '<div class="card"><h3 class="section-title">'+svgIcon('restock',18)+' Restock list</h3>'+low.map(i=>'<div class="reminder due"><span style="display:inline-flex">'+svgIcon('supplies',18)+'</span><span class="rem-text">'+esc(invDisplayName(i))+'</span><span class="rem-acts">'+reorderLink(i)+'<button class="btn btn-sm" onclick="toggleLow(\''+i.id+'\')">Got it</button></span></div>').join('')+'</div>';
   // Filter tabs: all built-in + custom categories, plus any category present on an item (legacy).
   const presentCats = all.map(i=>i.category).filter(Boolean);
   const cats = ['all', ...new Set([...catOptions(), ...presentCats])];
@@ -5673,7 +5728,7 @@ function renderSupplies(){
   const fActive = (f,v)=> (suppliesFilter && suppliesFilter.field===f && suppliesFilter.value===v) ? ' active' : '';
   const cols = suppliesVisibleCols();
   const dateInSub = !cols.some(([k])=>k==='purchaseDate'); // date goes in the Item sub-line only when its own column is hidden
-  const thead = '<thead><tr>'+cols.map(([k,l])=>{ const on=suppliesSort.key===k; const car=on?(suppliesSort.dir==='asc'?'↑':'↓'):'↕'; return '<th class="'+(on?'sorted':'')+'" onclick="setSuppliesSort(\''+k+'\')" title="Sort by '+l+'">'+l+'<span class="car">'+car+'</span></th>'; }).join('')+'<th></th></tr></thead>';
+  const thead = '<thead><tr>'+cols.map(([k,l])=>{ const on=suppliesSort.key===k; const car=on?(suppliesSort.dir==='asc'?'↑':'↓'):'↕'; return '<th class="'+(on?'sorted':'')+(k==='cost'?' sup-num':'')+'" onclick="setSuppliesSort(\''+k+'\')" title="Sort by '+l+'">'+l+'<span class="car">'+car+'</span></th>'; }).join('')+'<th></th></tr></thead>';
   const dash = '<span style="color:var(--text-secondary)">—</span>';
   const rows = shown.map(i=>{
     const bd = invCostBreakdown(i), st = invStatus(i);
@@ -5702,7 +5757,7 @@ function renderSupplies(){
     };
     return '<tr onclick="invModal(\''+i.id+'\')">'
       + cols.map(([k])=>cell[k]).join('')
-      + '<td class="sup-act" data-label="">'+reorder+(reorder&&action?' ':'')+action+'</td>'
+      + '<td class="sup-act" data-label="">'+((reorder||action)?'<div class="sup-acts">'+reorder+action+'</div>':'')+'</td>'
       + '</tr>';
   }).join('');
   html += '<div class="card" style="padding:2px 14px;overflow-x:auto"><table class="sup-table">'+thead+'<tbody>'+rows+'</tbody></table></div>';
@@ -5872,7 +5927,7 @@ function renderInsights(){
   const mealsToday = feeds.filter(f=>f.dateTime && f.dateTime.slice(0,10)===today).length;
   const anySpend = petArr('vetVisits').some(v=>num(v.cost)) || petArr('grooming').some(g=>num(g.cost)) || petArr('inventory').some(i=>num(i.cost));
   let html = '<h2 style="font-size:20px;font-weight:700;margin-bottom:16px">Insights</h2>';
-  html += '<div class="stats-grid">'
+  html += '<div class="stats-grid" style="--n:4">'
     + '<div class="card stat-card" style="cursor:pointer" title="View these entries" onclick="insightStat(\'meals\')"><div class="stat-value" style="color:var(--accent)">'+mealsToday+'</div><div class="stat-label">Meals today</div></div>'
     + '<div class="card stat-card" style="cursor:pointer" title="View these entries" onclick="insightStat(\'walks7\')"><div class="stat-value" style="color:var(--success)">'+last7(walks).length+'</div><div class="stat-label">Walks (7d)</div></div>'
     + '<div class="card stat-card" style="cursor:pointer" title="View these entries" onclick="insightStat(\'walktime7\')"><div class="stat-value" style="color:var(--accent-2)">'+walkMins+'<span style="font-size:14px">m</span></div><div class="stat-label">Walk time (7d)</div></div>'
@@ -5896,7 +5951,7 @@ function renderInsights(){
       if(dcount) amtStr = (Math.round(inU.reduce((s,f)=>s+num(f.amount),0)/dcount*100)/100)+' <span style="font-size:13px;font-weight:400">'+esc(domU)+'</span>';
     }
     const sc = (val,label,color,t)=>'<div class="card stat-card"'+(t?' title="'+esc(t)+'"':'')+'><div class="stat-value" style="color:'+color+'">'+val+'</div><div class="stat-label">'+label+'</div></div>';
-    html += '<div class="stats-grid">'
+    html += '<div class="stats-grid n5" style="--n:5">'
       + sc(money(foodYtd), 'Food YTD', 'var(--success)', 'Total spent on Food-category supplies this year')
       + sc(money(foodYtd/daysThisYear), 'Food $/day', 'var(--success)', 'This year\'s food spend spread over days so far ('+money(foodYtd)+' ÷ '+daysThisYear+' days)')
       + sc(amtStr, 'Food/day', 'var(--accent)', 'Average amount fed per feeding-day over the last 30 days (most-used unit)')
