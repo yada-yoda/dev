@@ -5,7 +5,7 @@
 // sections render navigable placeholders until their phase.
 // ============================================================
 
-const VERSION = '1.0.172';
+const VERSION = '1.0.173';
 
 // Owner allowlist (client-side convenience gate). The REAL security
 // boundary is firestore.rules — this only improves UX by showing a
@@ -3121,6 +3121,9 @@ function incomeModal(existing) {
     const opts = [{ value: '', label: '—' }].concat((g ? g.subs : []).map(x => ({ value: x.id, label: x.name })));
     fSub.innerHTML = ''; opts.forEach(o => { const op = el('option'); op.value = o.value; op.textContent = o.label; fSub.appendChild(op); });
     if (e.subId) fSub.value = e.subId;
+    // Nothing to pick (no category, or a category with no sources): hide the field.
+    // subField is declared further down; rebuildSubs is first called after that.
+    subField.style.display = (g && g.subs && g.subs.length) ? '' : 'none';
   };
   const fAcct = accountSelect(s, e.accountId || '');
   const fPerson = select(s.persons.map(p => ({ value: p.id, label: p.name })), e.personId || (s.persons[0] && s.persons[0].id));
@@ -3175,7 +3178,9 @@ function incomeModal(existing) {
   const rwWrap = el('div', 'div-fields');
   rwWrap.appendChild(field('Reward program', rwSrcNode, 'Which program or card the reward came from — the list is your Reward programs from Settings. Pick Other to type a one-off.'));
   rwWrap.appendChild(field('Reward type', rwTypeNode, 'What kind of reward it is. Pick Deposit for money paid into one of your accounts — a field appears to say which account it landed in.'));
-  rwWrap.appendChild(field('Order confirmation #', fOrderConf, 'If the reward came with an order or confirmation number (gift-card redemptions often do), keep it here for reference.'));
+  const orderConfField = field('Order confirmation #', fOrderConf, 'If the reward came with an order or confirmation number (gift-card redemptions often do), keep it here for reference.');
+  orderConfField.style.gridColumn = '1 / -1';
+  rwWrap.appendChild(orderConfField);
 
   // Other-income fields (shown when the category looks like Other) — e.g. lawsuit
   // settlements, gifts, stimulus, rebates, winnings.
@@ -3213,14 +3218,21 @@ function incomeModal(existing) {
   const retWrap = el('div', 'div-fields');
   retWrap.appendChild(field('Distribution type', fRetType, 'What kind of retirement distribution this is — e.g. an inherited IRA from an estate, a Traditional/Roth IRA, a 401(k), pension, or a required minimum distribution.'));
   retWrap.appendChild(field('Payer / plan', fPayer, 'Who paid the distribution — the estate, or the IRA/plan custodian (e.g. the brokerage). Free text.'));
-  retWrap.appendChild(field('Distributed from', fFromAcct, 'Which account the distribution came OUT of — e.g. the estate’s inherited IRA. Pair it with the Account field above (where the money landed).'));
+  const distFromField = field('Distributed from', fFromAcct, 'Which account the distribution came OUT of — e.g. the estate’s inherited IRA. Pair it with the Account field below (where the money landed).');
+  distFromField.style.gridColumn = '1 / -1';
+  retWrap.appendChild(distFromField);
+  // Withholding lives in its own block under the amounts; both children span the
+  // full width of the (2-column) grid so they are not squeezed into one cell.
+  const retWhWrap = el('div', 'div-fields');
   const whRow = el('div', 'two-col');
+  whRow.style.gridColumn = '1 / -1';
   whRow.appendChild(field('Federal tax withheld', fFedWh, 'What was withheld for FEDERAL income tax at the source. Switch the $ to % to enter it as a rate instead — 10% is the usual default on an IRA distribution — and the dollar figure is worked out from the gross. Either way it is subtracted from the gross to give your net.'));
   whRow.appendChild(field('State tax withheld', fStateWh, 'What was withheld for STATE income tax at the source, if any. Takes a rate as well as a dollar amount — switch the $ to %. Also subtracted from the gross.'));
-  retWrap.appendChild(whRow);
+  retWhWrap.appendChild(whRow);
   const retNote = el('div', 'unit-resolved');
   retNote.setAttribute('aria-live', 'polite');
-  retWrap.appendChild(retNote);
+  retNote.style.gridColumn = '1 / -1';
+  retWhWrap.appendChild(retNote);
   const r2 = n => Math.round(n * 100) / 100;
   const retNetMode = () => fBasis.value === 'net';
   // Gross is known: net is what is left after the withholding.
@@ -3268,6 +3280,7 @@ function incomeModal(existing) {
     rwWrap.style.display = isRw ? '' : 'none';
     otWrap.style.display = (g && /other/i.test(g.name)) ? '' : 'none';
     retWrap.style.display = isRet ? '' : 'none';
+    retWhWrap.style.display = isRet ? '' : 'none';
     // Rewards don't need the generic plumbing: Received via is replaced by the
     // reward type, and the reinvested/paid-out flags don't apply.
     viaField.style.display = isRw ? 'none' : '';
@@ -3307,7 +3320,14 @@ function incomeModal(existing) {
 
   body.appendChild(field('Date', fDate, 'When you received this money. For pending items, the date you expect it.'));
   body.appendChild(field('Category', fCat, 'The type of income — e.g. Wages, Dividends, Interest, Rewards. Manage the list in Settings.'));
-  body.appendChild(field('Source (subcategory)', fSub, 'A more specific source within the category — e.g. a particular broker or bank. Add these under the category in Settings.'));
+  // Source only appears when the chosen category has sources to pick (see rebuildSubs).
+  const subField = field('Source (subcategory)', fSub, 'A more specific source within the category — e.g. a particular broker or bank. Add these under the category in Settings.');
+  body.appendChild(subField);
+  // Category-specific blocks sit right under Category/Source; only one shows at a time (syncCat).
+  body.appendChild(divWrap);
+  body.appendChild(rwWrap);
+  body.appendChild(otWrap);
+  body.appendChild(retWrap);
   const acctField = field('Account', fAcct, 'Which of your accounts the money went INTO — e.g. the bank or broker that received it. Optional, but lets you see income by account (like dividends per broker, or interest per bank).');
   body.appendChild(acctField);
   body.appendChild(field('Person', fPerson, 'Who this income belongs to — you, joint, or another person you track.'));
@@ -3321,6 +3341,8 @@ function incomeModal(existing) {
   amtRow.appendChild(grossField);
   amtRow.appendChild(netField);
   body.appendChild(amtRow);
+  // Withholding sits right under the amounts it works with (retirement only).
+  body.appendChild(retWhWrap);
   const stRow = el('div', 'two-col');
   stRow.appendChild(field('Status', fStatus, 'Received = money is in hand and counts toward totals. Pending = expected but not yet received (tracked, but left out of grid totals).'));
   stRow.appendChild(field('Expected date', fExpected, 'For pending income, when you expect it to arrive.'));
@@ -3333,15 +3355,11 @@ function incomeModal(existing) {
   const flagsField = field('Flags', flagsWrap);
   tRow.appendChild(flagsField);
   body.appendChild(tRow);
-  body.appendChild(divWrap);
-  body.appendChild(rwWrap);
-  body.appendChild(otWrap);
-  body.appendChild(retWrap);
   body.appendChild(field('Notes', fNotes, 'Anything else worth remembering about this entry.'));
   // The Account field means "where the money landed". For rewards it only
   // matters when the reward was DEPOSITED (label → "Deposited to", hidden
   // otherwise); for an IRA/retirement distribution it's the deposit account,
-  // paired with "Distributed from" above (label → "Deposited to").
+  // paired with "Distributed from" (which sits above it; label → "Deposited to").
   const acctLbl = acctField.querySelector('span').childNodes[0];
   const syncAcctLabel = () => {
     const g = s.incomeCategories.find(c => c.id === fCat.value);

@@ -45,6 +45,20 @@ computed client-side; nothing derived is stored.
 
 ## Changelog
 
+### v1.0.173 — Income form: fields sit where you need them
+
+Pick a category on the Add income form and the fields that go with it now show
+up right underneath it. Before, a reward's program, type and order number sat at
+the very bottom, a long scroll from the category you had just chosen.
+
+The Source box only appears when the category has sources to pick. Before, it
+showed up every time, even when all it offered was a dash.
+
+For retirement distributions, the federal and state tax withheld fields now sit
+directly under the Gross and Net amounts they work with. The last field in the
+reward and retirement blocks also uses the full width instead of sitting alone
+on half a row.
+
 ### v1.0.172 — Table headers stay put
 
 Scroll a long list and the column headings now stay at the top, so you still
