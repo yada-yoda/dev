@@ -304,7 +304,7 @@ input[type="date"]::-webkit-date-and-time-value,input[type="time"]::-webkit-date
 // ═══════════════════════════════════════════════
 // VERSION
 // ═══════════════════════════════════════════════
-const APP_VERSION = 'v0.98.0';
+const APP_VERSION = 'v0.99.0';
 // Google Analytics 4 measurement ID for PawPrints. Paste the dedicated property's
 // "G-XXXXXXXXXX" id here to turn analytics on; empty = analytics fully off. Tracking is
 // anonymous (anonymize_ip, no personal data) and is skipped entirely in demo mode.
@@ -2571,7 +2571,8 @@ function quickPotty(){
     +'<label class="label">When</label><input class="input" type="datetime-local" id="q-dt" value="'+nowLocalISO()+'">'
     +'<label class="label">What did they do?'+tip('Pee and Poop toggle separately — tap both when they did both. Picking Poop opens the stool dropdown.')+'</label><div class="tag-grid" id="q-potty-tags">'+POTTY_RESULTS.map(r=>'<button class="tag" data-pr="'+esc(r)+'" onclick="pottyTagToggle(this,\'q\')">'+esc(r)+'</button>').join('')+'</div>'
     +pottyLocationField('home','q-loc')
-    +'<label class="label">Where</label><select class="select" id="q-place">'+sel(pottyPlaceOptions(),'Backyard')+'</select>'
+    +'<label class="label" id="q-place-label">Where</label><select class="select" id="q-place">'+sel(pottyPlaceOptions(),'Backyard')+'</select>'
+    +pottyPlace2Field('q', '')
     +'<div id="q-stool-wrap" style="display:none"><label class="label">Stool'+tip('Stool quality is an easy health signal to track. Add your own types in Settings → Lists &amp; preferences → Stool types.')+'</label><select class="select" id="q-stool"><option value="">—</option>'+sel(stoolOptions(),'')+'</select></div>'
     +'<label class="label">Note</label><input class="input" id="q-note" placeholder="Optional">'
     +'<button class="btn-primary" onclick="savePotty()">Save</button>');
@@ -2588,7 +2589,25 @@ function pottyTagToggle(btn, prefix){
     const n = grid.querySelector('.tag[data-pr="Nothing"]'); if(n) n.classList.remove('active');
   }
   updateStoolVisibility(prefix);
+  updatePottyPlaces(prefix);
 }
+// Second "Where (poop)" spot for Pee + Poop entries, so pee out front and poop out back stay
+// one entry. Starts hidden; updatePottyPlaces shows it only while both Pee and Poop are on.
+function pottyPlace2Field(prefix, val){
+  const opts = [...new Set([...pottyPlaceOptions(), ...(val?[val]:[])])];
+  return '<div id="'+prefix+'-place2-wrap" style="display:none"><label class="label">Where (poop)'+tip('When the two happened in different spots — pee out front, poop out back — set the poop spot here and keep it one entry. Leave it on “Same spot” when they happened together.')+'</label>'
+    +'<select class="select" id="'+prefix+'-place2"><option value="">Same spot as above</option>'+opts.map(o=>'<option value="'+esc(o)+'"'+(val===o?' selected':'')+'>'+esc(o)+'</option>').join('')+'</select></div>';
+}
+// Pee + Poop splits the Where field into a pee spot and an optional poop spot; any other result keeps one plain Where.
+function updatePottyPlaces(prefix){
+  const both = pottyResultFrom(prefix) === 'Both';
+  const wrap = document.getElementById(prefix+'-place2-wrap');
+  if(wrap) wrap.style.display = both ? '' : 'none';
+  const lab = document.getElementById(prefix+'-place-label');
+  if(lab) lab.textContent = both ? 'Where (pee)' : 'Where';
+}
+// Where the poop happened: the separate poop spot on a split Pee + Poop entry, otherwise the one Where.
+function pottyPoopPlace(l){ return (l.result==='Both' && l.placePoop) ? l.placePoop : (l.place||''); }
 // Legacy single-string result from the toggles: '' when nothing picked, 'Both' when pee AND poop.
 function pottyResultFrom(prefix){
   const on = k => !!document.querySelector('#'+prefix+'-potty-tags .tag[data-pr="'+k+'"].active');
@@ -2608,7 +2627,7 @@ function savePotty(){
   const result = pottyResultFrom('q');
   if(!result){ showToast('⚠️ Pick pee, poop, or nothing'); return; }
   const atHome = (fv('q-loc') || 'home') !== 'other';
-  const id = addLog({ type:'potty', dateTime:fv('q-dt'), result, place:fv('q-place'), stool:fv('q-stool'), location:atHome?'home':'other', notes:fv('q-note') });
+  const id = addLog({ type:'potty', dateTime:fv('q-dt'), result, place:fv('q-place'), placePoop:result==='Both'?fv('q-place2'):'', stool:fv('q-stool'), location:atHome?'home':'other', notes:fv('q-note') });
   if(!id) return; // deny / no-dog paths already showed why; closing here would also close the add-dog prompt
   closeModal(); showToast('🚪 Potty logged');
   if(data.settings) fetchWalkWeather(id); // zipForLog decides: home ZIP at home, custom location ZIP elsewhere
@@ -4770,7 +4789,11 @@ function logSummary(l){
   if(l.type==='med') return esc(l.name||'Medication') + (l.dose?' · '+esc(l.dose):'') + (l.givenBy?' · by '+esc(l.givenBy):'');
   if(l.type==='feed') return [l.amount?esc(l.amount)+' '+esc(l.unit||''):'', esc(l.foodItem||l.foodType||'Food'), l.foodPlace?'@ '+esc(l.foodPlace):''].filter(Boolean).join(' · ');
   if(l.type==='water') return 'Refilled fresh water'+(l.place?' @ '+esc(l.place):'');
-  if(l.type==='potty'){ const wx = l.weather ? l.weather.emoji+' '+l.weather.tempF+'°' : ''; const rest = [l.place?esc(l.place):'', l.stool?esc(l.stool)+' stool':'', wx].filter(Boolean); return esc(l.result==='Both'?'Pee + Poop':(l.result||'Potty')) + (rest.length ? ' — ' + rest.join(' · ') : ''); }
+  if(l.type==='potty'){ const wx = l.weather ? l.weather.emoji+' '+l.weather.tempF+'°' : '';
+    if(l.result==='Both' && l.placePoop && l.placePoop !== l.place){ // split spots: pee out front, poop out back
+      return ['Pee'+(l.place?' — '+esc(l.place):''), 'Poop — '+esc(l.placePoop), l.stool?esc(l.stool)+' stool':'', wx].filter(Boolean).join(' · ');
+    }
+    const rest = [l.place?esc(l.place):'', l.stool?esc(l.stool)+' stool':'', wx].filter(Boolean); return esc(l.result==='Both'?'Pee + Poop':(l.result||'Potty')) + (rest.length ? ' — ' + rest.join(' · ') : ''); }
   if(l.type==='walk'){
     let route = '';
     if(l.from || l.to) route = [esc(l.from), esc(l.to)].filter(Boolean).join(l.roundTrip ? ' ↔ ' : ' → ') + (l.roundTrip && !(l.from && l.to) ? ' (round trip)' : '');
@@ -4798,7 +4821,7 @@ function runSearch(){
   const groups = [];
   const add = (title, rows) => { if(rows.length) groups.push({ title, rows: rows.slice(0,8), more: rows.length > 8 ? rows.length - 8 : 0 }); };
   const row = (icon, label, sub, open) => ({ icon, label, sub, open });
-  add('Activity', petLogs().filter(l => l.dateTime && hit(logSummary(l).replace(/<[^>]+>/g,''), l.notes, l.place, l.foodType, l.from, l.to, l.stool, l.kind))
+  add('Activity', petLogs().filter(l => l.dateTime && hit(logSummary(l).replace(/<[^>]+>/g,''), l.notes, l.place, l.placePoop, l.foodType, l.from, l.to, l.stool, l.kind))
     .sort((a,b)=>new Date(b.dateTime)-new Date(a.dateTime))
     .map(l => row((LOG_META[l.type]&&LOG_META[l.type].i)||'log', logSummary(l).replace(/<[^>]+>/g,''), fmtDateTime(l.dateTime), "editLogModal('"+l.id+"')")));
   const care = [];
@@ -4869,7 +4892,8 @@ function editLogModal(id){
       return '<label class="label">What did they do?'+tip('Pee and Poop toggle separately — tap both when they did both. Picking Poop opens the stool dropdown.')+'</label><div class="tag-grid" id="e-potty-tags">'+POTTY_RESULTS.map(r=>'<button class="tag'+(isOn(r)?' active':'')+'" data-pr="'+esc(r)+'" onclick="pottyTagToggle(this,\'e\')">'+esc(r)+'</button>').join('')+'</div>';
     })()
       + pottyLocationField(l.location, 'e-loc')
-      + '<label class="label">Where</label><select class="select" id="e-place">'+sel([...new Set([...pottyPlaceOptions(), ...(l.place?[l.place]:[])])], l.place||'Backyard')+'</select>'
+      + '<label class="label" id="e-place-label">Where</label><select class="select" id="e-place">'+sel([...new Set([...pottyPlaceOptions(), ...(l.place?[l.place]:[])])], l.place||'Backyard')+'</select>'
+      + pottyPlace2Field('e', l.placePoop||'')
       + '<div id="e-stool-wrap" style="display:'+((l.result==='Poop'||l.result==='Both'||!!(l.stool&&String(l.stool).trim()))?'':'none')+'"><label class="label">Stool</label><select class="select" id="e-stool"><option value="">—</option>'+sel([...new Set([...stoolOptions(), ...(l.stool?[l.stool]:[])])], l.stool||'')+'</select></div>';
   } else if(l.type === 'walk'){
     title = '🦮 Edit walk';
@@ -4901,6 +4925,7 @@ function editLogModal(id){
     + '<button class="btn btn-danger" onclick="closeModal();delLog(\''+id+'\')">Delete</button>'
     + '<button class="btn" onclick="closeModal()">Cancel</button></div>');
   if(l.type === 'feed') populateFoodItems('e', l.foodItem||'');
+  if(l.type === 'potty') updatePottyPlaces('e'); // the toggles above decide it, so Pee + a noted stool also opens the poop spot
 }
 function saveEditLog(id){
   if(denyLog()) return;
@@ -4909,7 +4934,7 @@ function saveEditLog(id){
   l.dateTime = fv('e-dt'); l.notes = fv('e-note'); touchRec(l);
   if(l.type === 'feed'){ l.foodType = fv('e-food'); l.foodItem = fv('e-fooditem')||''; l.amount = fv('e-amt'); l.unit = fv('e-unit'); l.foodPlace = fv('e-place'); }
   else if(l.type === 'water'){ l.place = fv('e-place'); }
-  else if(l.type === 'potty'){ l.result = pottyResultFrom('e') || l.result; l.place = fv('e-place'); l.stool = fv('e-stool'); l.location = (fv('e-loc')||'home')==='other'?'other':'home'; }
+  else if(l.type === 'potty'){ l.result = pottyResultFrom('e') || l.result; l.place = fv('e-place'); l.placePoop = l.result==='Both' ? fv('e-place2') : ''; l.stool = fv('e-stool'); l.location = (fv('e-loc')||'home')==='other'?'other':'home'; }
   else if(l.type === 'walk'){ l.durationMin = fv('e-dur'); l.distance = fv('e-dist'); l.from = fv('e-from'); l.to = fv('e-to'); l.roundTrip = document.getElementById('e-round').checked; }
   else if(l.type === 'weight'){ l.value = fv('e-w'); }
   else if(l.type === 'med'){ l.givenBy = fv('e-by'); recomputeMedLastGiven(l.medId); }
@@ -5708,7 +5733,8 @@ function pottyTypeDetail(type){
 function pottySpotDetail(type, encPlace){
   const place = decodeURIComponent(encPlace);
   const P = pottyPreds(), pred = type==='poop'?P.isPoop:P.isPee;
-  const list = pottyInRange().filter(p => pred(p) && (((p.place||'').trim())||'Unspecified')===place);
+  const spotOf = type==='poop' ? pottyPoopPlace : (p => p.place||''); // poops on a split entry live at the poop spot
+  const list = pottyInRange().filter(p => pred(p) && ((String(spotOf(p)).trim())||'Unspecified')===place);
   logListModal((type==='poop'?'💩 Poops':'💧 Pees')+' · '+place, list);
 }
 function pottyResultDetail(result){
@@ -5923,7 +5949,7 @@ function yearReviewModal(y){
   const spendY = petArr('vetVisits').filter(v=>inY(v.date)).reduce((s,v)=>s+(num(v.cost)||0),0)
     + petArr('grooming').filter(g=>inY(g.date)).reduce((s,g)=>s+(num(g.cost)||0),0)
     + petArr('inventory').filter(i=>inY(i.purchaseDate)).reduce((s,i)=>s+(num(i.cost)||0),0);
-  const spots = {}; pottyY.forEach(l=>{ const s=(l.place||'').trim(); if(s) spots[s]=(spots[s]||0)+1; });
+  const spots = {}; pottyY.forEach(l=>{ const s=(l.place||'').trim(), s2=String(pottyPoopPlace(l)).trim(); if(s) spots[s]=(spots[s]||0)+1; if(s2 && s2!==s) spots[s2]=(spots[s2]||0)+1; });
   const topSpot = Object.keys(spots).sort((a,b)=>spots[b]-spots[a])[0] || '';
   const months = {}; logsY.forEach(l=>{ const m=l.dateTime.slice(0,7); months[m]=(months[m]||0)+1; });
   const busyM = Object.keys(months).sort((a,b)=>months[b]-months[a])[0];
@@ -6011,11 +6037,14 @@ function renderPottyCard(){
   const peeGap = avgGapHrs(isPee), poopGap = avgGapHrs(isPoop);
   const spots = {};
   potty.forEach(p => {
+    // A split Pee + Poop entry credits the pee to its Where and the poop to its poop spot (one visit each).
     const place = (p.place||'').trim() || 'Unspecified';
-    if(!spots[place]) spots[place] = { pee:0, poop:0, total:0 };
-    if(isPee(p)) spots[place].pee++;
-    if(isPoop(p)) spots[place].poop++;
-    spots[place].total++;
+    const poopPlace = String(pottyPoopPlace(p)).trim() || 'Unspecified';
+    const slot = k => spots[k] || (spots[k] = { pee:0, poop:0, total:0 });
+    if(isPee(p)) slot(place).pee++;
+    if(isPoop(p)) slot(poopPlace).poop++;
+    slot(place).total++;
+    if(poopPlace !== place && isPoop(p)) slot(poopPlace).total++;
   });
   const spotList = Object.entries(spots).sort((a,b)=>b[1].total-a[1].total);
   const spotDigits = Math.max(1, ...spotList.flatMap(([,c])=>[c.pee,c.poop]).map(n=>String(n).length));
