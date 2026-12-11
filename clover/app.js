@@ -5,7 +5,7 @@
 // sections render navigable placeholders until their phase.
 // ============================================================
 
-const VERSION = '1.0.176';
+const VERSION = '1.0.177';
 
 // Owner allowlist (client-side convenience gate). The REAL security
 // boundary is firestore.rules — this only improves UX by showing a
@@ -925,7 +925,7 @@ function sortableTable(cols, rows, sort, onSort, rowClass) {
       const caret = el('span', 'sort-caret', active ? (sort.dir === 'desc' ? '▼' : '▲') : '⇅');
       if (!active) caret.classList.add('idle');
       th.appendChild(caret);
-      th.title = 'Click to sort · again to flip · a third time to reset';
+      th.title = (c.headTip ? c.headTip + ' ' : '') + 'Click to sort · again to flip · a third time to reset';
       th.addEventListener('click', () => {
         if (active && sort.dir === 'desc') { onSort(null); return; }   // third click = back to default
         onSort({ key: c.key, dir: (active && sort.dir === 'asc') ? 'desc' : 'asc' });
@@ -3043,8 +3043,8 @@ function incomeGrid(data) {
 // Income List: one unified table of income ENTRIES + PAYCHECKS (wages were
 // invisible here before — they only rolled into the grid), with the standard
 // column registry, 3-click sorting, and a per-user ⚙ Columns layout.
-const INCOME_LIST_COL_LABELS = { date: 'Date', kind: 'Kind', category: 'Category', source: 'Source', account: 'Account', via: 'Received via', gross: 'Gross', net: 'Net', person: 'Person', status: 'Status', taxable: 'Taxable', notes: 'Notes' };
-const INCOME_LIST_ALL_COLS = ['date', 'kind', 'category', 'source', 'account', 'via', 'gross', 'net', 'person', 'status', 'taxable', 'notes'];
+const INCOME_LIST_COL_LABELS = { date: 'Date', kind: 'Kind', category: 'Category', source: 'Source', account: 'Account', via: 'Received via', gross: 'Gross', net: 'Net', person: 'Person', status: 'Status', taxable: 'Taxable', notes: 'Notes', added: 'Date added' };
+const INCOME_LIST_ALL_COLS = ['date', 'kind', 'category', 'source', 'account', 'via', 'gross', 'net', 'person', 'status', 'taxable', 'notes', 'added'];
 const INCOME_LIST_DEFAULT_COLS = ['date', 'kind', 'category', 'source', 'account', 'via', 'gross', 'net', 'person', 'status'];
 let incomeListSort = { key: 'date', dir: 'desc' };
 // Ticked rows in the Income list, as 'kind:id' so an income entry and a
@@ -3133,6 +3133,32 @@ function buildIncomeListCol(store, key) {
         td.appendChild(badge(lbl, t === 'yes' ? 'green' : t === 'no' ? 'type' : 'amber'));
         return td; } };
     case 'notes': return { label: 'Notes', key: 'notes', value: r => r.notes || '', cell: r => { const td = el('td', 'muted'); td.textContent = r.notes || '—'; return td; } };
+    case 'added': {
+      // The entry's own createdAt, else the importedAt of the import batch it
+      // came in with (older bulk imports carry only a batchId). Paychecks use
+      // their own createdAt only.
+      const batchAt = {};
+      ((store.yearData(activeYear) || {}).importBatches || []).forEach(b => { if (b && b.id && b.importedAt) batchAt[b.id] = b.importedAt; });
+      const stamp = r => {
+        const raw = r.raw || {};
+        if (raw.createdAt) return { iso: raw.createdAt, imp: false };
+        if (r.kind !== 'paycheck' && raw.batchId && batchAt[raw.batchId]) return { iso: batchAt[raw.batchId], imp: true };
+        return null;
+      };
+      const ms = r => { const s = stamp(r); const t = s ? new Date(s.iso).getTime() : NaN; return isNaN(t) ? null : t; };
+      return { label: 'Date added', key: 'added', headTip: 'When this entry was added to Clover, which can differ from the income date.',
+        // Empty values sort last in both directions.
+        value: r => { const t = ms(r); return t != null ? t : (incomeListSort.dir === 'desc' ? -1 : Number.MAX_SAFE_INTEGER); },
+        cell: r => {
+          const t = ms(r);
+          if (t == null) return el('td', 'muted', '—');
+          const d = new Date(t);
+          const p = n => String(n).padStart(2, '0');
+          const td = el('td', null, fmtDate(d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate())));
+          td.style.whiteSpace = 'nowrap';
+          td.title = (stamp(r).imp ? 'Added by import on ' : 'Added on ') + fmtDateTimeLocal(stamp(r).iso);
+          return td; } };
+    }
   }
   return null;
 }
@@ -4550,6 +4576,7 @@ const HELP_SECTIONS = [
       'Covers dividends, interest, rewards/cash-back, IRA & estate distributions, class-action payouts, selling, and anything under “Other.”',
       'Annual grid view totals income by category across the months; List view shows every entry — and now includes your paychecks.',
       'List view has a checkbox on every row, and one in the header that takes everything currently shown. Tick a few and a bar appears: set Taxable to Yes, No or Unknown on all of them at once, or remove them together. Paychecks are skipped by the taxable change since wages carry no taxable flag. Turn on the Taxable column via ⚙ Columns to see the values.',
+      'List view also has an optional Date added column (⚙ Columns) showing when each entry went into Clover; older imported entries show the time of their import.',
       'Settings has an \u201cAdd to home screen\u201d card for opening Clover from an icon instead of a browser tab. On Android, Windows or macOS Chrome it is a single Install button. On an iPhone or iPad, Safari gives no button for this, so the card lists the three taps instead, and says so plainly rather than showing something that cannot work.',
       'Roth dividends are not taxed, so picking a Roth account on a new entry sets Taxable to No for you. You can still change it.',
       'Click a Category pill in List view to narrow the table to just that category — click it again (or set the dropdown back to All categories) to clear. It drives the same Category filter as the dropdown, so the two always match.',

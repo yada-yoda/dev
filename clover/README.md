@@ -45,6 +45,16 @@ computed client-side; nothing derived is stored.
 
 ## Changelog
 
+### v1.0.177: Income list can show the date each entry was added
+
+After a bulk catch-up it helps to see which entries went in when, since that
+can be very different from the income date. The Income list has a new
+optional column, Date added. It is off by default, so the list looks the same
+until you turn it on under Columns. Hover a date to see the exact time.
+Older entries that came in through an import show the time of that import
+instead, and say so in the hover. Entries with neither show a dash. You can
+sort by it, and the dashes always sort last.
+
 ### v1.0.176: Roth accounts set Taxable to No, and M1 dates are right
 
 Dividends inside a Roth account are not taxed. So when you pick a Roth
