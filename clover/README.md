@@ -45,6 +45,17 @@ computed client-side; nothing derived is stored.
 
 ## Changelog
 
+### v1.0.181: The Estate runbook prints cleanly
+
+The runbook was tested as a printed PDF for the first time, and three things
+were wrong on paper. Words and numbers were being split in the middle, so a
+type could read "Checkin g" and a phone number could break across two lines.
+An account's note could land on the next page, away from its account. And the
+Owner column said "Me (your name)", which means nothing to someone else
+reading it. All three are fixed: words stay whole, a note stays with its
+account, and the owner shows as a plain name. The contact boxes on the page
+are also wider, so an email address fits without being cut off.
+
 ### v1.0.180: Roth dividend imports are not taxable, and bulk Taxable skips unchanged rows
 
 Dividends inside a Roth account are not taxed, but an import still marked

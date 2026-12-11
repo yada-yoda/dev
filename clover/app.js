@@ -5,7 +5,7 @@
 // sections render navigable placeholders until their phase.
 // ============================================================
 
-const VERSION = '1.0.180';
+const VERSION = '1.0.181';
 
 // Owner allowlist (client-side convenience gate). The REAL security
 // boundary is firestore.rules — this only improves UX by showing a
@@ -4927,7 +4927,8 @@ function runbookDoc(store) {
 
   const info = rb.institutionInfo;
   const instOf = a => (a.institution || '').trim();
-  const person = id => clean(store.personName(id));
+  // The self person reads as the owner's name, not "Me (...)", to the executor.
+  const person = id => { const p = (s.persons || []).find(x => x.id === id); return (p && p.self && owner) || clean(store.personName(id)); };
   const balanceOf = a => {
     const v = a.type === 'CD' ? a.cdPrincipal : a.balance;
     if (v === '' || v == null) return '';

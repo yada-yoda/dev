@@ -928,11 +928,14 @@ select.attn-empty, .inline-field select.attn-empty,
 .rb-block { border-top: 1px solid var(--border); padding-top: 14px; margin-bottom: 14px; }
 .rb-sub-h { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
 .rb-contacts { display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px; }
+/* Wrapping row: email and notes get a wider start so typical values fit. */
 .rb-contact {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 10px; align-items: end;
+  display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end;
   padding: 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
 }
-.rb-contact .rb-remove { justify-self: start; }
+.rb-contact > .field { flex: 1 1 140px; min-width: 0; }
+.rb-contact > .field:nth-child(4), .rb-contact > .field:nth-child(5) { flex-basis: 220px; }
+.rb-contact .rb-remove { flex: 0 0 auto; }
 .rb-insts { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 .rb-inst-row { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(140px, 180px) minmax(160px, 2fr); gap: 8px; align-items: center; }
 .rb-inst-name { font-weight: 500; overflow-wrap: anywhere; }
@@ -962,8 +965,13 @@ select.attn-empty, .inline-field select.attn-empty,
 .rb-inst h3 { font-size: 14px; font-weight: 700; }
 .rb-inst-contact { color: var(--text-muted); font-size: 12.5px; margin-top: 1px; overflow-wrap: anywhere; }
 .runbook-table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12.5px; }
-.runbook-table th { text-align: left; font-weight: 600; color: var(--text-muted); padding: 6px 8px; border-bottom: 1px solid var(--border-ctl); vertical-align: bottom; }
-.runbook-table td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
+.runbook-table th { text-align: left; font-weight: 600; color: var(--text-muted); padding: 6px 8px; border-bottom: 1px solid var(--border-ctl); vertical-align: bottom; white-space: nowrap; }
+/* break-word, not anywhere: words like "Retirement" and the last 4 digits
+   stay whole, and only a value too long for any column (an email) breaks. */
+.runbook-table td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: break-word; }
+.runbook-table td[data-label="Email"] { overflow-wrap: anywhere; }
+.runbook-table td[data-label="Last 4"] .rb-v, .runbook-table td[data-label="Phone"] .rb-v,
+.runbook-table td[data-label="Owner"] .rb-v { white-space: nowrap; }
 .runbook-table .num { text-align: right; }
 .runbook-table td.num .rb-v { white-space: nowrap; }
 /* A row with a note under it: no rule between the two, they read as one. */
@@ -983,7 +991,7 @@ select.attn-empty, .inline-field select.attn-empty,
   .runbook-table tbody { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 6px 12px; margin-top: 8px; }
   .runbook-table td, .runbook-table tbody tr:first-child:not(:last-child) td {
     display: grid; grid-template-columns: minmax(6.5em, 34%) minmax(0, 1fr); gap: 10px;
-    border: 0; padding: 4px 0; text-align: left;
+    border: 0; padding: 4px 0; text-align: left; overflow-wrap: anywhere;
   }
   .runbook-table td::before { content: attr(data-label); color: var(--text-muted); font-weight: 600; font-size: 12px; }
   .runbook-table td.num .rb-v { white-space: normal; }
@@ -1018,6 +1026,6 @@ select.attn-empty, .inline-field select.attn-empty,
   .runbook-table th { border-bottom: 1px solid #000; }
   .runbook-table td { border-bottom-color: #aaa; }
   .runbook-table thead { display: table-header-group; }
-  .runbook-table tr { break-inside: avoid; page-break-inside: avoid; }
+  .runbook-table tr, .runbook-table tbody { break-inside: avoid; page-break-inside: avoid; }
   .rb-section h2, .rb-inst h3, .rb-inst-contact, .rb-lead { break-after: avoid; page-break-after: avoid; }
 }
