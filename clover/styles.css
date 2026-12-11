@@ -908,3 +908,116 @@ select.attn-empty, .inline-field select.attn-empty,
 @media (max-width: 400px) {
   .gate-card { padding: 32px 22px; }
 }
+
+/* Inline SVG icons (Lucide) sit where a text glyph would. */
+.nav a .ico svg { display: inline-block; vertical-align: -3px; }
+.help-ico svg { width: 20px; height: 20px; display: inline-block; vertical-align: -3px; }
+
+/* ---------- Estate runbook ----------
+   A controls card (screen only) above a sheet that reads as paper and is
+   exactly what prints. The sheet keeps to text color and rules, never fills,
+   so the PDF carries the same meaning in black and white. */
+.runbook-controls .section-head { flex-wrap: wrap; }
+.rb-print { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 280px; }
+.rb-help { font-size: 12px; color: var(--text-muted); line-height: 1.45; }
+.rb-foot { margin-top: 4px; }
+.rb-checks { margin-bottom: 16px; }
+.rb-notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 14px; margin-bottom: 18px; }
+/* This page's inputs take the 3:1 control edge so each box is findable. */
+.runbook-controls .field input, .runbook-controls .field textarea { border-color: var(--border-ctl); }
+.rb-block { border-top: 1px solid var(--border); padding-top: 14px; margin-bottom: 14px; }
+.rb-sub-h { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+.rb-contacts { display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px; }
+.rb-contact {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 10px; align-items: end;
+  padding: 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+}
+.rb-contact .rb-remove { justify-self: start; }
+.rb-insts { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.rb-inst-row { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(140px, 180px) minmax(160px, 2fr); gap: 8px; align-items: center; }
+.rb-inst-name { font-weight: 500; overflow-wrap: anywhere; }
+.rb-inst-row input {
+  height: 36px; padding: 0 10px; font-family: inherit; font-size: 14px;
+  border: 1px solid var(--border-ctl); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--text); width: 100%; min-width: 0;
+}
+.rb-inst-row input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
+
+/* The sheet. The shadow lifts it off the page like a printout on a desk. */
+.runbook-doc {
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm); box-shadow: var(--shadow-md);
+  max-width: 920px; margin: 0 auto 24px; padding: 44px 52px;
+  font-size: 13px; line-height: 1.5;
+}
+.rb-head h1 { font-size: 24px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.2; }
+.rb-meta { color: var(--text-muted); margin-top: 4px; }
+.rb-disclaimer { margin-top: 14px; padding: 10px 0; border-top: 1px solid var(--border-ctl); border-bottom: 1px solid var(--border-ctl); font-size: 12.5px; }
+.rb-section { margin-top: 26px; }
+.rb-section h2 { font-size: 16px; font-weight: 700; padding-bottom: 5px; border-bottom: 2px solid var(--text); margin-bottom: 10px; }
+.rb-lead { color: var(--text-muted); margin-bottom: 4px; }
+.rb-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.rb-gaps { padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.rb-inst { margin-top: 18px; }
+.rb-inst h3 { font-size: 14px; font-weight: 700; }
+.rb-inst-contact { color: var(--text-muted); font-size: 12.5px; margin-top: 1px; overflow-wrap: anywhere; }
+.runbook-table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12.5px; }
+.runbook-table th { text-align: left; font-weight: 600; color: var(--text-muted); padding: 6px 8px; border-bottom: 1px solid var(--border-ctl); vertical-align: bottom; }
+.runbook-table td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
+.runbook-table .num { text-align: right; }
+.runbook-table td.num .rb-v { white-space: nowrap; }
+/* A row with a note under it: no rule between the two, they read as one. */
+.runbook-table tbody tr:first-child:not(:last-child) td { border-bottom: 0; }
+.rb-sub { display: block; color: var(--text-muted); font-size: 11.5px; }
+.rb-note { color: var(--text-muted); font-size: 12px; white-space: pre-wrap; }
+.runbook-table td.rb-note { padding-top: 0; }
+@media screen and (max-width: 900px) { .runbook-doc { padding: 30px 24px; } }
+
+/* Phones: each record becomes a small card with its column names beside the
+   values, so nothing scrolls sideways. Print keeps the table either way. */
+@media screen and (max-width: 640px) {
+  .runbook-doc { padding: 22px 16px; }
+  .rb-head h1 { font-size: 21px; }
+  .runbook-table, .runbook-table tbody, .runbook-table tr, .runbook-table td { display: block; width: 100%; }
+  .runbook-table thead { display: none; }
+  .runbook-table tbody { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 6px 12px; margin-top: 8px; }
+  .runbook-table td, .runbook-table tbody tr:first-child:not(:last-child) td {
+    display: grid; grid-template-columns: minmax(6.5em, 34%) minmax(0, 1fr); gap: 10px;
+    border: 0; padding: 4px 0; text-align: left;
+  }
+  .runbook-table td::before { content: attr(data-label); color: var(--text-muted); font-weight: 600; font-size: 12px; }
+  .runbook-table td.num .rb-v { white-space: normal; }
+  .runbook-table td.rb-note { display: block; border-top: 1px solid var(--border); padding: 6px 0 4px; margin-top: 2px; }
+  .runbook-table td.rb-note::before { content: none; }
+  .rb-inst-row { grid-template-columns: minmax(0, 1fr); gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+  .rb-print { max-width: none; }
+}
+
+/* Printing: only the runbook sheet. The app shell's fixed sidebar, sticky
+   top bar and full-height flex containers are flattened so nothing clips a
+   page, and the sheet drops its paper styling for plain black on white. */
+@media print {
+  @page { margin: 0.6in; }
+  html, body { height: auto !important; background: #fff !important; color: #000 !important; }
+  #app { display: block !important; min-height: 0 !important; }
+  .sidebar, .sidebar-backdrop, .topbar, .toast-host, .modal-host, .notif-wrap, .notif-panel,
+  #signin-gate, .setup-note, .runbook-noprint { display: none !important; }
+  .view:has(.runbook-host) > :not(.runbook-host) { display: none !important; }
+  .main, .view {
+    display: block !important; height: auto !important; min-height: 0 !important; max-height: none !important;
+    overflow: visible !important; padding: 0 !important; margin: 0 !important;
+  }
+  .runbook-doc {
+    border: 0; border-radius: 0; box-shadow: none; padding: 0; margin: 0; max-width: none;
+    background: #fff; color: #000; font-size: 10pt; overflow: visible;
+  }
+  .runbook-doc * { color: #000 !important; background: transparent !important; box-shadow: none !important; }
+  .rb-head h1 { font-size: 18pt; }
+  .rb-disclaimer { border-color: #000; }
+  .rb-section h2 { border-bottom-color: #000; }
+  .runbook-table th { border-bottom: 1px solid #000; }
+  .runbook-table td { border-bottom-color: #aaa; }
+  .runbook-table thead { display: table-header-group; }
+  .runbook-table tr { break-inside: avoid; page-break-inside: avoid; }
+  .rb-section h2, .rb-inst h3, .rb-inst-contact, .rb-lead { break-after: avoid; page-break-after: avoid; }
+}

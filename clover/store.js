@@ -340,6 +340,7 @@ function defaults() {
       dashPanels: null,    // legacy dashboard panel layout [{k, c}]
       pagePanels: {},      // per-page panel layouts { pageKey: [{k, c, w, off}] }
       extraYears: []       // user-added years beyond the automatic 2020..next-year range
+      // runbook (Estate runbook page) is optional; read it through store.runbook()
     },
     // The "self" person is renamed at runtime to "Me (<Google first name>)" —
     // the real name is never hard-coded here (public repo); it comes from the
@@ -539,6 +540,24 @@ window.cloverStore = {
     scheduleSave(); notify();
   },
   setGcal(patch) { state.settings.gcal = Object.assign({}, state.settings.gcal, patch); scheduleSave(); notify(); },
+  // Estate runbook page: its notes, include toggles, contacts and per-institution
+  // phone numbers. Read through runbook() so a doc saved before the page existed
+  // gets the defaults. Returns copies; change it only through setRunbook.
+  runbook() {
+    const r = state.settings.runbook || {};
+    const info = {};
+    Object.keys(r.institutionInfo || {}).forEach(k => { info[k] = Object.assign({ phone: '', notes: '' }, r.institutionInfo[k]); });
+    return {
+      startNote: r.startNote || '', documentsNote: r.documentsNote || '',
+      includeBalances: r.includeBalances === true, includeClosed: r.includeClosed !== false,
+      includeBills: r.includeBills !== false, includeIncome: r.includeIncome !== false,
+      contacts: Array.isArray(r.contacts) ? r.contacts.map(c => Object.assign({}, c)) : [],
+      institutionInfo: info
+    };
+  },
+  // No notify(): the page redraws its own preview, and a full re-render would
+  // pull focus out of the field being typed in. The save itself is debounced.
+  setRunbook(patch) { state.settings.runbook = JSON.parse(JSON.stringify(Object.assign(this.runbook(), patch))); scheduleSave(); },
   parseTermMonths, subMonthsClamped, monthsBetween,
   // Same calendar math as subMonthsClamped, forward: Jan 31 + 1 month = Feb 28.
   addMonthsClamped: (iso, months) => subMonthsClamped(iso, -months),

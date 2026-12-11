@@ -45,6 +45,26 @@ computed client-side; nothing derived is stored.
 
 ## Changelog
 
+### v1.0.179: Estate runbook
+
+Whoever settles your estate has to find every account before they can do
+anything with it. The new Estate runbook page puts that in one document you can
+keep with your will and trust papers. It lists your open accounts by bank, with
+who owns each one, how it passes on death, and the beneficiaries and contingent
+beneficiaries. After that come your bills, income still to come, and closed
+accounts.
+
+You can add what to do first, where your papers are kept, the people to call,
+and a phone number for each bank. A Needs attention list shows accounts with no
+beneficiary, shares that don't add up to 100%, and accounts where How it passes
+is blank or Not sure.
+
+The button opens your browser's print dialog, and Save as PDF makes the file.
+Nothing is uploaded and no new service is involved. Balances are left out
+unless you ask for them, because they go out of date. The document never holds
+passwords or full account numbers, and it says plainly that it is not a legal
+document and does not replace a will, a trust, or a bank's beneficiary form.
+
 ### v1.0.178: Accounts record how they pass on death
 
 Whoever settles your estate needs to know more than who the beneficiaries are.

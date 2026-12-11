@@ -5,7 +5,7 @@
 // sections render navigable placeholders until their phase.
 // ============================================================
 
-const VERSION = '1.0.178';
+const VERSION = '1.0.179';
 
 // Owner allowlist (client-side convenience gate). The REAL security
 // boundary is firestore.rules — this only improves UX by showing a
@@ -35,6 +35,8 @@ const ROUTES = [
   { id: 'raises',        label: 'Raises',         ico: '↗', phase: 9 },
   { id: 'credit',        label: 'Credit & Rates', ico: '％', phase: 5 },
   { id: 'taxes',         label: 'Taxes',          ico: '§', phase: 9 },
+  // svg (Lucide scroll-text) is drawn in place of the text glyph where present.
+  { id: 'runbook',       label: 'Estate runbook', ico: '≡', phase: 10, svg: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 12h-5"/><path d="M15 8h-5"/><path d="M19 17V5a2 2 0 0 0-2-2H4"/><path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"/></svg>' },
   { group: 'Setup' },
   { id: 'accounts',      label: 'Accounts',       ico: '▦', phase: 1 },
   { id: 'cdladder',      label: 'CD Ladder',      ico: '⧗', phase: 1, sub: true },
@@ -206,7 +208,7 @@ function buildNav() {
     a.href = '#' + r.id;
     a.dataset.route = r.id;
     if (r.sub) a.className = 'nav-sub';
-    a.innerHTML = `<span class="ico">${r.ico}</span> ${r.label}`;
+    a.innerHTML = `<span class="ico">${r.svg || r.ico}</span> ${r.label}`;
     nav.appendChild(a);
   }
 }
@@ -239,7 +241,7 @@ function goAccountsView(timelineOn) {
 }
 
 // Feature views (P1-7 + P8 import/export).
-const LIVE_VIEWS = { dashboard: renderDashboard, settings: renderSettings, accounts: renderAccounts, cdladder: renderAccounts, income: renderIncome, subscriptions: renderSubscriptions, budget: renderBudget, expenses: renderExpenses, paychecks: renderPaychecks, raises: renderRaises, selling: renderSelling, settlements: renderSettlements, credit: renderCredit, taxes: renderTaxes, reports: renderReports, calendar: renderCalendar, import: renderImport, help: renderHelp };
+const LIVE_VIEWS = { dashboard: renderDashboard, settings: renderSettings, accounts: renderAccounts, cdladder: renderAccounts, income: renderIncome, subscriptions: renderSubscriptions, budget: renderBudget, expenses: renderExpenses, paychecks: renderPaychecks, raises: renderRaises, selling: renderSelling, settlements: renderSettlements, credit: renderCredit, taxes: renderTaxes, runbook: renderRunbook, reports: renderReports, calendar: renderCalendar, import: renderImport, help: renderHelp };
 let calCursor = null;   // { year, month } for the calendar view
 
 // 'setup'  = not yet locked to an owner UID (show account ID to finish setup)
@@ -4704,6 +4706,13 @@ const HELP_SECTIONS = [
     ] },
   { id: 'taxes', ico: '§', title: 'Taxes', what: 'Your tax-filing history.',
     points: ['Record each year’s forms, whether you got a refund or owed, prep cost, and preparer — original filings and amendments.'] },
+  { id: 'runbook', ico: '≡', title: 'Estate runbook', what: 'A printable guide for whoever settles your estate.',
+    points: [
+      'It lists every open account by bank, with how it passes on death, the beneficiaries and the contingent beneficiaries, then your bills, income still to come, and closed accounts. Press “Print or save as PDF” and choose Save as PDF in the print dialog to get a file for your will and trust papers. Nothing is uploaded: your browser makes the PDF.',
+      'Write what to do first and where your papers are kept, add the people to call (executor, attorney, accountant), and add each bank’s phone number. These save as you type, and the preview on that page updates straight away.',
+      'Needs attention lists accounts with no beneficiary, shares that don’t add up to 100%, and accounts where How it passes is blank or Not sure. Fix those on the Accounts page.',
+      'Balances stay out unless you tick Include balances, because they go out of date. The document never holds passwords or full account numbers. It is not a legal document and does not replace a will, a trust, or the beneficiary forms your banks hold.'
+    ] },
   { id: 'reports', ico: '▥', title: 'Reports', what: 'Charts and summaries that pull your year together.',
     points: ['Visual breakdowns across income, expenses, and trends. Panels can be customized like the Dashboard.'] },
   { id: 'calendar', ico: '▣', title: 'Calendar', what: 'A month view of money events.',
@@ -4751,7 +4760,10 @@ function renderHelp(view) {
   HELP_SECTIONS.slice().sort((a, b) => navOrder.indexOf(a.id) - navOrder.indexOf(b.id)).forEach(sec => {
     const card = el('div', 'card help-card');
     const h = el('div', 'help-head');
-    h.appendChild(el('span', 'help-ico', sec.ico));
+    const hi = el('span', 'help-ico', sec.ico);
+    const rt = ROUTES.find(r => r.id === sec.id);
+    if (rt && rt.svg) hi.innerHTML = rt.svg;
+    h.appendChild(hi);
     const ht = el('div');
     ht.appendChild(el('h3', 'help-title', sec.title));
     ht.appendChild(el('p', 'muted', sec.what));
@@ -4768,6 +4780,392 @@ function renderHelp(view) {
   const foot = el('div', 'card muted');
   foot.textContent = 'Clover v' + VERSION + '. This guide is kept in step with the app as features change.';
   view.appendChild(foot);
+}
+
+// ============================================================
+// Estate runbook
+// ============================================================
+// A print-ready page for will and trust papers: where every account is, how it
+// passes on death and to whom. The browser's own Print > Save as PDF makes the
+// file, so nothing leaves the device and no PDF library is involved. The
+// controls card never prints (runbook-noprint); the sheet below it is exactly
+// what prints.
+
+// Pure: what an executor would trip over, per open account. Credit cards are
+// debts rather than something to inherit, and the Cash account is pocket money,
+// so neither is checked. Returns [{ accountId, kind, text }] in the given order.
+function runbookGaps(accounts) {
+  const gaps = [];
+  const shareTotal = list => {
+    const ps = list.filter(b => b.pct !== '' && b.pct != null && !isNaN(Number(b.pct)));
+    return ps.length ? ps.reduce((t, b) => t + Number(b.pct), 0) : null;
+  };
+  const pctText = n => (Math.round(n * 100) / 100) + '%';
+  (accounts || []).forEach(a => {
+    if (!a || a.closed || a.type === 'Credit Card' || /^cash$/i.test((a.name || '').trim())) return;
+    const add = (kind, text) => gaps.push({ accountId: a.id, kind, text });
+    const prim = beneficiaryList(a), cont = beneficiaryList(a, 'contingentBeneficiaries');
+    const benType = BENEFICIARY_TYPES.includes(a.type);
+    // Titled in a trust: the trust is the beneficiary, so an empty list is right.
+    const inTrust = a.passesBy === 'trust' || !!a.heldInTrust;
+    if (!prim.length && a.passesBy === 'beneficiary') add('routeNoBeneficiary', 'Set to pass to a named beneficiary, but none is listed.');
+    else if (!prim.length && benType && !inTrust) add('noBeneficiary', 'No beneficiary listed.');
+    const pt = shareTotal(prim);
+    if (pt != null && Math.abs(pt - 100) > 0.01) add('primaryPct', 'Beneficiary shares add up to ' + pctText(pt) + ', not 100%.');
+    const ct = shareTotal(cont);
+    if (ct != null && Math.abs(ct - 100) > 0.01) add('contingentPct', 'Contingent shares add up to ' + pctText(ct) + ', not 100%.');
+    if (!a.passesBy && (benType || a.type === 'Checking')) add('noRoute', 'How it passes on death is not set.');
+    if (a.passesBy === 'unsure') add('unsure', 'How it passes is marked Not sure.');
+  });
+  return gaps;
+}
+// The self person is stored as "Me (<first name>)"; the document wants the name.
+function runbookOwnerName(store) {
+  const self = (store.state.persons || []).find(p => p.self);
+  const n = ((self && self.name) || '').trim();
+  const m = /^Me \((.+)\)$/.exec(n);
+  return m ? m[1].trim() : (n === 'Me' || n === 'You' ? '' : n);
+}
+function rbLines(main, sub) {
+  const w = el('span', null, main);
+  if (sub) w.appendChild(el('span', 'rb-sub', sub));
+  return w;
+}
+function runbookSection(title, lead) {
+  const s = el('section', 'rb-section');
+  s.appendChild(el('h2', null, title));
+  if (lead) s.appendChild(el('p', 'rb-lead', lead));
+  return s;
+}
+// One <tbody> per record, so a row and its note stay together across a page
+// break and each record can become its own card on a phone. Every cell carries
+// its column name in data-label for that card layout.
+function runbookTable(cols, rows, noteOf) {
+  const t = el('table', 'runbook-table');
+  const htr = el('tr');
+  cols.forEach(c => htr.appendChild(el('th', c.num ? 'num' : null, c.label)));
+  const thead = el('thead'); thead.appendChild(htr); t.appendChild(thead);
+  rows.forEach(r => {
+    const tb = el('tbody'), tr = el('tr');
+    cols.forEach(c => {
+      const td = el('td', c.num ? 'num' : null);
+      td.dataset.label = c.label;
+      const v = c.cell(r), box = el('div', 'rb-v');
+      if (v instanceof Node) box.appendChild(v);
+      else box.textContent = (v == null || String(v).trim() === '') ? '–' : String(v);
+      td.appendChild(box); tr.appendChild(td);
+    });
+    tb.appendChild(tr);
+    const note = noteOf && noteOf(r);
+    if (note) {
+      const nr = el('tr', 'rb-note-row'), td = el('td', 'rb-note', 'Note: ' + note);
+      td.colSpan = cols.length; nr.appendChild(td); tb.appendChild(nr);
+    }
+    t.appendChild(tb);
+  });
+  return t;
+}
+function runbookDoc(store) {
+  const s = store.state, rb = store.runbook();
+  const clean = v => (v && v !== '—') ? v : '';
+  const byName = (x, y) => (x.name || '').localeCompare(y.name || '');
+  const acctLabel = a => (a.name || 'Unnamed account') + (a.last4 ? ' ••' + a.last4 : '');
+  const acctRef = id => { const a = id && s.accounts.find(x => x.id === id); return a ? acctLabel(a) : ''; };
+  const doc = el('article', 'runbook-doc');
+  const head = el('header', 'rb-head');
+  head.appendChild(el('h1', null, 'Estate runbook'));
+  const owner = runbookOwnerName(store);
+  head.appendChild(el('p', 'rb-meta', 'Prepared ' + fmtDate(todayISO()) + (owner ? ' by ' + owner : '')));
+  doc.appendChild(head);
+  doc.appendChild(el('p', 'rb-disclaimer', 'This document says where each account is and who inherits it. It contains no passwords and no full account numbers. It is not a legal document and does not replace a will, a trust, or a beneficiary form on file with an institution.'));
+
+  [['Start here', rb.startNote], ['Where the documents are', rb.documentsNote]].forEach(([title, text]) => {
+    if (!text.trim()) return;
+    const sec = runbookSection(title);
+    sec.appendChild(el('p', 'rb-text', text.trim()));
+    doc.appendChild(sec);
+  });
+
+  const contacts = rb.contacts.filter(c => ['role', 'name', 'phone', 'email', 'notes'].some(k => String(c[k] || '').trim()));
+  if (contacts.length) {
+    const sec = runbookSection('People to contact');
+    sec.appendChild(runbookTable(['Role', 'Name', 'Phone', 'Email', 'Notes'].map(label => ({ label, cell: c => c[label.toLowerCase()] })), contacts));
+    doc.appendChild(sec);
+  }
+
+  const open = s.accounts.filter(a => !a.closed).sort(byName);
+  if (open.length) {
+    const gaps = runbookGaps(open);
+    const sec = runbookSection('Needs attention');
+    if (gaps.length) {
+      const ul = el('ul', 'rb-gaps');
+      gaps.forEach(g => {
+        const a = open.find(x => x.id === g.accountId) || {};
+        const li = el('li');
+        li.appendChild(el('strong', null, acctLabel(a) + (a.institution ? ', ' + a.institution : '') + ': '));
+        li.appendChild(document.createTextNode(g.text));
+        ul.appendChild(li);
+      });
+      sec.appendChild(ul);
+    } else sec.appendChild(el('p', 'rb-text', 'All open accounts have a beneficiary and a route set.'));
+    doc.appendChild(sec);
+  }
+
+  const info = rb.institutionInfo;
+  const instOf = a => (a.institution || '').trim();
+  const person = id => clean(store.personName(id));
+  const balanceOf = a => {
+    const v = a.type === 'CD' ? a.cdPrincipal : a.balance;
+    if (v === '' || v == null) return '';
+    const asOf = a.type === 'CD' ? a.cdPrincipalAsOf : a.balanceAsOf;
+    return rbLines(money(Number(v)), asOf ? 'as of ' + fmtDate(asOf) : '');
+  };
+  const noteOf = a => (a.notes || '').trim();
+  const acctSec = runbookSection('Accounts', 'Open accounts, grouped by bank or institution.');
+  if (!open.length) acctSec.appendChild(el('p', 'rb-text', 'No open accounts are recorded yet.'));
+  const groups = {};
+  open.filter(a => a.type !== 'Credit Card').forEach(a => { const k = instOf(a); (groups[k] = groups[k] || []).push(a); });
+  const acctCols = [
+    { label: 'Account', cell: a => a.name || 'Unnamed account' },
+    { label: 'Type', cell: a => (a.type === 'CD' && a.cdMaturity) ? rbLines('CD', 'Matures ' + fmtDate(a.cdMaturity)) : (a.type || '') },
+    { label: 'Last 4', cell: a => a.last4 || '' },
+    { label: 'Owner', cell: a => person(a.personId) },
+    { label: 'How it passes', cell: a => (passesByLabel(a.passesBy) || 'Not set') + (a.heldInTrust ? ', held in trust' : '') },
+    { label: 'Beneficiaries', cell: a => beneficiaryText(a) },
+    { label: 'Contingent', cell: a => contingentText(a) }
+  ];
+  if (rb.includeBalances) acctCols.push({ label: 'Balance', num: true, cell: balanceOf });
+  // Alphabetical, with accounts that have no institution set at the end.
+  Object.keys(groups).sort((x, y) => (!x) - (!y) || x.localeCompare(y)).forEach(k => {
+    const blk = el('div', 'rb-inst');
+    blk.appendChild(el('h3', null, k || 'No institution listed'));
+    const i = k && info[k];
+    const line = i ? [i.phone && 'Phone ' + i.phone, (i.notes || '').trim()].filter(Boolean).join(' · ') : '';
+    if (line) blk.appendChild(el('p', 'rb-inst-contact', line));
+    blk.appendChild(runbookTable(acctCols, groups[k], noteOf));
+    acctSec.appendChild(blk);
+  });
+  const cards = open.filter(a => a.type === 'Credit Card');
+  if (cards.length) {
+    const blk = el('div', 'rb-inst');
+    blk.appendChild(el('h3', null, 'Credit cards (debts to settle)'));
+    const cardCols = [
+      { label: 'Card', cell: a => a.name || 'Unnamed card' },
+      { label: 'Institution', cell: a => { const k = instOf(a), i = info[k]; return k ? rbLines(k, i && i.phone ? 'Phone ' + i.phone : '') : ''; } },
+      { label: 'Last 4', cell: a => a.last4 || '' },
+      { label: 'Owner', cell: a => person(a.personId) }
+    ];
+    if (rb.includeBalances) cardCols.push({ label: 'Balance', num: true, cell: balanceOf });
+    blk.appendChild(runbookTable(cardCols, cards, noteOf));
+    acctSec.appendChild(blk);
+  }
+  doc.appendChild(acctSec);
+
+  if (rb.includeBills) {
+    // A one-time bill whose date has passed will not charge again.
+    const bills = (s.recurring || []).filter(r => isSubActive(r) && !(r.frequency === 'once' && daysUntil(r.renewalDate) < 0)).sort(byName);
+    if (bills.length) {
+      const sec = runbookSection('Bills and subscriptions', 'These keep charging the account shown until someone cancels them.');
+      sec.appendChild(runbookTable([
+        { label: 'Bill', cell: r => r.name || 'Unnamed bill' },
+        { label: 'Amount', num: true, cell: r => rbLines(money(r.amount), freqLabel(r)) },
+        { label: 'Paid from', cell: r => acctRef(r.accountId) },
+        { label: 'Next renewal', cell: r => { const d = nextRenewalDate(r); return d ? fmtDate(d) : ''; } }
+      ], bills));
+      doc.appendChild(sec);
+    }
+  }
+
+  if (rb.includeIncome) {
+    const cy = new Date().getFullYear(), rows = [];
+    // Class actions live in the meta doc; paychecks and income need this
+    // year's doc, which loads on demand and re-renders the page when it lands.
+    if (store.isYearLoaded(cy)) {
+      const yd = store.yearData(cy), last = {};
+      (yd.paychecks || []).forEach(p => {
+        const n = (p.employer || '').trim();
+        if (!n || !isPaycheckPaid(p)) return;
+        if (!last[n] || (p.payDate || '') > (last[n].payDate || '')) last[n] = p;
+      });
+      Object.keys(last).sort((x, y) => x.localeCompare(y)).forEach(n => {
+        const p = last[n];
+        rows.push({ kind: 'Paycheck', from: n, detail: p.payDate ? 'Last paid ' + fmtDate(p.payDate) : '', amount: paycheckNet(p), acct: '' });
+      });
+      (yd.income || []).filter(e => e.status === 'pending').sort((x, y) => (x.date || '').localeCompare(y.date || '')).forEach(e => rows.push({
+        kind: 'Pending income',
+        from: clean(store.subName('income', e.categoryId, e.subId)) || e.payer || e.description || clean(store.incomeGroupName(e.categoryId)) || 'Income',
+        detail: e.date ? 'Dated ' + fmtDate(e.date) : '', amount: amountOf(e), acct: e.accountId
+      }));
+    } else store.loadYear(cy);
+    (s.settlements || []).filter(settleIsOpen).sort(byName).forEach(r => rows.push({
+      kind: 'Class action', from: r.name || 'Unnamed claim',
+      detail: (r.status || '') + (r.claimNumber ? ', claim # ' + firstLine(r.claimNumber) : ''),
+      amount: Number(r.expectedAmount) || 0, acct: ''
+    }));
+    if (rows.length) {
+      const sec = runbookSection('Income to expect', 'Money that may still arrive, from this year’s records. Amounts for paychecks are the last take-home pay.');
+      sec.appendChild(runbookTable([
+        { label: 'Type', cell: r => r.kind },
+        { label: 'From', cell: r => r.from },
+        { label: 'Details', cell: r => r.detail },
+        { label: 'Amount', num: true, cell: r => money(r.amount) },
+        { label: 'Paid into', cell: r => acctRef(r.acct) }
+      ], rows));
+      doc.appendChild(sec);
+    }
+  }
+
+  if (rb.includeClosed) {
+    const closed = s.accounts.filter(a => a.closed).sort((x, y) => (y.closedDate || '').localeCompare(x.closedDate || '') || byName(x, y));
+    if (closed.length) {
+      const sec = runbookSection('Closed accounts', 'Already closed, listed so nobody goes looking for them.');
+      sec.appendChild(runbookTable([
+        { label: 'Account', cell: a => a.name || 'Unnamed account' },
+        { label: 'Institution', cell: a => instOf(a) },
+        { label: 'Type', cell: a => a.type || '' },
+        { label: 'Last 4', cell: a => a.last4 || '' },
+        { label: 'Closed', cell: a => a.closedDate ? fmtDate(a.closedDate) : '' }
+      ], closed));
+      doc.appendChild(sec);
+    }
+  }
+  return doc;
+}
+function runbookControls(store, save, redraw) {
+  const rb = store.runbook();
+  const card = el('div', 'card runbook-controls runbook-noprint');
+  const sh = el('div', 'section-head');
+  const st = el('div');
+  st.appendChild(el('h3', null, 'Set up the document'));
+  st.appendChild(el('p', null, 'Everything here saves as you type. The sheet below is exactly what prints.'));
+  sh.appendChild(st);
+  const pr = el('div', 'rb-print');
+  const pb = el('button', 'btn-primary', 'Print or save as PDF');
+  pb.type = 'button';
+  pb.title = 'Opens your browser’s print dialog for the sheet below';
+  pb.addEventListener('click', () => { redraw(); window.print(); });
+  pr.appendChild(pb);
+  pr.appendChild(el('p', 'rb-help', 'To keep a file, choose “Save as PDF” as the destination in the print dialog.'));
+  sh.appendChild(pr);
+  card.appendChild(sh);
+
+  const checks = el('div', 'check-row rb-checks');
+  [['includeBalances', 'Include balances', 'Off by default because balances go out of date. When on, each account shows the last balance you entered and its date.'],
+   ['includeClosed', 'Include closed accounts', 'A short list of accounts you have closed, so nobody goes looking for them.'],
+   ['includeBills', 'Include bills', 'Active bills and subscriptions with the account each one charges, so they can be cancelled.'],
+   ['includeIncome', 'Include income to expect', 'Employers that paid you this year, income still marked pending, and class-action claims not yet paid.']
+  ].forEach(([k, label, hint]) => {
+    const c = checkbox(label, rb[k], hint);
+    c.__input.addEventListener('change', () => save({ [k]: c.__input.checked }));
+    checks.appendChild(c);
+  });
+  card.appendChild(checks);
+
+  const notes = el('div', 'rb-notes');
+  [['startNote', 'Start here', 'The first things your executor should do, in order. Prints at the top of the document.', 'For example: call the attorney first, then the banks listed below.'],
+   ['documentsNote', 'Where the documents are', 'Where the will, the trust and other papers are kept, such as a safe, a filing cabinet or an attorney’s office.', 'For example: the original will is with the attorney, and copies are in the home safe.']
+  ].forEach(([k, label, hint, ph]) => {
+    const t = document.createElement('textarea');
+    t.rows = 4; t.value = rb[k]; t.placeholder = ph;
+    t.addEventListener('input', () => save({ [k]: t.value }));
+    notes.appendChild(field(label, t, hint));
+  });
+  card.appendChild(notes);
+
+  // Contacts: edited in place; add and remove redraw only this list.
+  const cWrap = el('div', 'rb-block');
+  cWrap.appendChild(el('h4', 'rb-sub-h', 'People to contact'));
+  const dl = document.createElement('datalist');
+  dl.id = 'rb-roles';
+  ['Executor', 'Trustee', 'Attorney', 'Accountant', 'Financial advisor', 'Insurance agent'].forEach(v => { const o = el('option'); o.value = v; dl.appendChild(o); });
+  cWrap.appendChild(dl);
+  const list = el('div', 'rb-contacts');
+  const contacts = rb.contacts;
+  const drawContacts = () => {
+    list.innerHTML = '';
+    if (!contacts.length) list.appendChild(el('p', 'rb-help', 'No contacts yet. Add your executor first, then anyone else who should get a call.'));
+    contacts.forEach((c, i) => {
+      const row = el('div', 'rb-contact');
+      [['role', 'Role', 'text', 'What this person does for the estate. Pick a suggestion or type your own.'],
+       ['name', 'Name', 'text'], ['phone', 'Phone', 'tel'], ['email', 'Email', 'email'],
+       ['notes', 'Notes', 'text', 'Anything that helps, such as the firm name or the best time to call.']
+      ].forEach(([k, label, type, hint]) => {
+        const inp = input(c[k] || '', { type, placeholder: label, list: k === 'role' ? 'rb-roles' : '' });
+        if (type === 'tel') inp.inputMode = 'tel';
+        inp.addEventListener('input', () => { c[k] = inp.value; save({ contacts }); });
+        row.appendChild(field(label, inp, hint));
+      });
+      const rm = el('button', 'btn-ghost danger rb-remove', 'Remove');
+      rm.type = 'button';
+      rm.setAttribute('aria-label', 'Remove ' + ((c.name || '').trim() || 'this contact'));
+      rm.addEventListener('click', () => {
+        const drop = () => { contacts.splice(i, 1); save({ contacts }); drawContacts(); };
+        if ([c.name, c.phone, c.email].some(v => (v || '').trim())) confirmRemove((c.name || '').trim() || 'this contact', drop);
+        else drop();
+      });
+      row.appendChild(rm);
+      list.appendChild(row);
+    });
+  };
+  drawContacts();
+  cWrap.appendChild(list);
+  const addC = el('button', 'btn-ghost', '+ Add contact');
+  addC.type = 'button';
+  addC.addEventListener('click', () => {
+    contacts.push({ id: 'ct' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), role: '', name: '', phone: '', email: '', notes: '' });
+    save({ contacts }); drawContacts();
+    const first = list.querySelector('.rb-contact:last-child input'); if (first) first.focus();
+  });
+  cWrap.appendChild(addC);
+  card.appendChild(cWrap);
+
+  const iWrap = el('div', 'rb-block');
+  iWrap.appendChild(el('h4', 'rb-sub-h', 'Phone numbers for each bank'));
+  iWrap.appendChild(el('p', 'rb-help', 'The number an executor should call, often the bank’s estate or bereavement team. It prints beside that bank’s accounts.'));
+  const insts = [...new Set(store.state.accounts.filter(a => !a.closed).map(a => (a.institution || '').trim()).filter(Boolean))].sort((x, y) => x.localeCompare(y));
+  if (!insts.length) iWrap.appendChild(el('p', 'rb-help', 'Banks show up here once an open account has its institution filled in.'));
+  else {
+    const info = rb.institutionInfo;
+    const grid = el('div', 'rb-insts');
+    insts.forEach(k => {
+      const row = el('div', 'rb-inst-row');
+      row.appendChild(el('div', 'rb-inst-name', k));
+      const cur = info[k] || {};
+      const ph = input(cur.phone || '', { type: 'tel', placeholder: 'Phone' });
+      ph.inputMode = 'tel'; ph.setAttribute('aria-label', 'Phone for ' + k);
+      const nt = input(cur.notes || '', { placeholder: 'Notes' });
+      nt.setAttribute('aria-label', 'Notes for ' + k);
+      nt.title = 'Anything the caller needs, such as the department to ask for';
+      const upd = () => {
+        if (ph.value.trim() || nt.value.trim()) info[k] = { phone: ph.value, notes: nt.value };
+        else delete info[k];
+        save({ institutionInfo: info });
+      };
+      ph.addEventListener('input', upd); nt.addEventListener('input', upd);
+      row.appendChild(ph); row.appendChild(nt);
+      grid.appendChild(row);
+    });
+    iWrap.appendChild(grid);
+  }
+  card.appendChild(iWrap);
+  card.appendChild(el('p', 'rb-help rb-foot', 'Account notes print under each account, so check they hold no passwords or full account numbers.'));
+  return card;
+}
+function renderRunbook(view) {
+  const store = window.cloverStore;
+  const head = el('div', 'view-head runbook-noprint');
+  const left = el('div');
+  left.appendChild(el('h3', null, 'Estate runbook'));
+  left.appendChild(el('p', null, 'A printable guide for your executor: where each account is, how it passes on death, and to whom.'));
+  head.appendChild(left);
+  view.appendChild(head);
+  const host = el('div', 'runbook-host');
+  let timer = null;
+  const redraw = () => { clearTimeout(timer); host.innerHTML = ''; host.appendChild(runbookDoc(store)); };
+  const save = patch => { store.setRunbook(patch); clearTimeout(timer); timer = setTimeout(redraw, 250); };
+  view.appendChild(runbookControls(store, save, redraw));
+  view.appendChild(host);
+  redraw();
 }
 
 function sumCard(label, value, tone, hint, bar) {
