@@ -68,11 +68,11 @@ hr{border:0;border-top:1px solid var(--border);margin:40px 0}
 
 <div class="content">
 
-  <div class="updated">Last updated: 2026-06-25</div>
+  <div class="updated">Last updated: 2026-12-11</div>
 
   <div class="tldr">
     <h3>TL;DR</h3>
-    <p>Illness Tracker is a free personal notebook for tracking your own health observations. Your data lives in your browser (or your own Google account if you sign in). Nobody else — including the developer — can read it. There are no ads, no analytics, no trackers. This app is <strong>not</strong> a medical device and is not a substitute for professional medical advice.</p>
+    <p>Illness Tracker is a free personal notebook for tracking your own health observations. Your data lives in your browser. If you sign in with Google, a copy is also stored in a Firebase database that the developer administers (details below). There are no ads, no analytics, no trackers. This app is <strong>not</strong> a medical device and is not a substitute for professional medical advice.</p>
   </div>
 
   <div class="toc">
@@ -89,27 +89,28 @@ hr{border:0;border-top:1px solid var(--border);margin:40px 0}
   <h3>Where it's stored</h3>
   <ul>
     <li><strong>In your browser</strong> (localStorage) by default. This is on your device only and never leaves it unless you sign in.</li>
-    <li><strong>In Google Firestore</strong> (Firebase project <code>illnesstracker-8d888</code>) if you sign in with Google. Your data is stored under <code>/users/{your-google-uid}</code>. Firestore security rules enforce that only you can read or write to that path.</li>
+    <li><strong>In Google Firestore</strong> (Firebase project <code>illnesstracker-8d888</code>) if you sign in with Google. Your data is stored under <code>/users/{your-google-uid}</code>. Firestore security rules limit reads and writes on that path to you. The Firebase project is administered by the developer.</li>
   </ul>
 
   <h3>Who can access it</h3>
   <ul>
     <li><strong>You</strong> — always.</li>
-    <li><strong>Not the developer, not third parties, not advertisers.</strong> There are no analytics, no trackers, no ad networks.</li>
+    <li><strong>The developer, if you sign in.</strong> The Firebase project that holds signed-in data is administered by the developer. The security rules stop other app users from reading your data, but they do not stop a project administrator. Someone with console access could change the rules or open your document directly. The developer does not do this and has no reason to, but the technical ability exists. If you never sign in, your data stays in your browser and the developer cannot reach it.</li>
+    <li><strong>Not advertisers or data buyers.</strong> There are no analytics, no trackers, no ad networks.</li>
     <li><strong>Google</strong>, as the storage provider, has the same technical access to their servers that they always do. They are not given access to interpret or share your data content.</li>
   </ul>
 
   <h3>Third-party assets</h3>
   <p>The page loads a few third-party resources for functionality:</p>
   <ul>
-    <li><strong>Firebase</strong> (auth + Firestore) — only when you sign in</li>
+    <li><strong>Firebase</strong>: the Firebase app and sign-in scripts (<code>firebase-app-compat.js</code>, <code>firebase-auth-compat.js</code>) load from gstatic.com on every visit, whether or not you sign in. The Firestore database script loads only after you sign in.</li>
     <li><strong>Google Fonts</strong> (DM Sans + JetBrains Mono) — served by fonts.gstatic.com</li>
     <li><strong>html2canvas</strong> (from cdnjs.cloudflare.com) — loaded on demand when you export a PNG</li>
   </ul>
   <p>These providers may see your IP address as part of normal HTTP traffic. They are not sent any of your illness data.</p>
 
   <h3>Google Calendar integration</h3>
-  <p>If you click <strong>"Sync to Google Calendar"</strong>, the app asks Google for the <code>calendar.events</code> OAuth scope. This lets it push illness events to your calendar as reminders/records. It does <strong>not</strong> read your existing calendar. You can revoke this permission any time at <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">myaccount.google.com/permissions</a>.</p>
+  <p>The Google sign-in popup asks for the <code>calendar.events</code> OAuth scope at the same time as your basic sign-in, so you grant it when you sign in, not later when you press a sync button. The app only uses it when you press <strong>"Google Cal"</strong> or a calendar button, to create and update illness events on your primary calendar. The app does not read your calendar; each event it creates is recorded by its Google event ID, which is stored with the entry so a later sync updates the event instead of adding a duplicate. You can revoke this permission any time at <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">myaccount.google.com/permissions</a>. Revoking stops the app from touching your calendar. It does not delete events already created, and it does not delete your cloud data.</p>
 
   <h3>Cookies &amp; tracking</h3>
   <p>None. No cookies (Firebase auth uses IndexedDB, not cookies), no analytics, no ad networks, no fingerprinting.</p>
@@ -118,7 +119,7 @@ hr{border:0;border-top:1px solid var(--border);margin:40px 0}
   <ul>
     <li><strong>Export everything</strong> — click <strong>💾 Backup</strong> for a full JSON file, or <strong>📄 PDF</strong> for a formatted report.</li>
     <li><strong>Delete local data</strong> — clear your browser's site data for this domain.</li>
-    <li><strong>Delete cloud data</strong> — while signed in, delete individual entries via the History tab. To wipe your Firestore doc entirely, revoke the app under <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">Google Account permissions</a> and contact the developer if residual data cleanup is needed.</li>
+    <li><strong>Delete cloud data</strong>: signing out or revoking the app at <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">Google Account permissions</a> does <strong>not</strong> delete anything from Firestore. While signed in, deleting an entry in the History tab removes it from your cloud copy. Your custom medicine list and dismissed-dose markers are not removed that way, and there is no in-app button that deletes your whole cloud document. To have the entire document deleted, ask the developer (open an issue at github.com/itsavibecode/sick) and name the Google account you signed in with. Before you ask, press <strong>💾 Backup</strong> if you want to keep a copy.</li>
   </ul>
 
   <h3>Changes to this policy</h3>
@@ -142,7 +143,7 @@ hr{border:0;border-top:1px solid var(--border);margin:40px 0}
   <p>The app does not sell, share, or monetize your data. There is no advertising, no data broker relationship, no analytics resale. Your health log is not a product.</p>
 
   <h3>Deleting your account or data</h3>
-  <p>Sign out any time. To fully remove cloud data, revoke the app under your <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">Google Account permissions</a>. Local data lives in your browser and is cleared with browser site-data settings.</p>
+  <p>Sign out any time. Signing out and revoking app access under your <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">Google Account permissions</a> do not delete your cloud data. See <em>Data export &amp; deletion</em> above for how to have it removed. Local data lives in your browser and is cleared with browser site-data settings.</p>
 
   <h3>Limitation of liability</h3>
   <p>To the fullest extent permitted by law, the developer is not liable for any damages arising from your use of this app — including but not limited to health decisions made based on data or analysis shown in the app. See the <a href="#disclaimer">medical disclaimer</a> for the important part.</p>
