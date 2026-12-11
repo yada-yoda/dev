@@ -5,7 +5,7 @@
 // sections render navigable placeholders until their phase.
 // ============================================================
 
-const VERSION = '1.0.173';
+const VERSION = '1.0.174';
 
 // Owner allowlist (client-side convenience gate). The REAL security
 // boundary is firestore.rules — this only improves UX by showing a
@@ -167,12 +167,8 @@ window.addEventListener('cloverAuthChanged', (e) => {
   renderAuthState();
 });
 
-// Safety net: if the auth bridge already resolved before this listener
-// attached, pull the current state directly.
-if (window.cloverAuth && window.cloverAuth.currentUser()) {
-  currentUser = window.cloverAuth.currentUser();
-  renderAuthState();
-}
+// The auth safety net (already signed in before the listener above attached)
+// lives at the very end of this file; see the note there.
 
 // Public reference data (FOMC dates) — fetched independently of sign-in.
 loadFomc();
@@ -635,7 +631,16 @@ function field(label, node, hint) {
   const w = el('label', 'field');
   const lab = el('span', null, label);
   if (hint) { const i = el('span', 'info', 'ⓘ'); i.title = hint; lab.appendChild(document.createTextNode(' ')); lab.appendChild(i); }
-  w.appendChild(lab); w.appendChild(node.__wrap || node); return w;
+  w.appendChild(lab); w.appendChild(node.__wrap || node); nameByLabel(lab, node); return w;
+}
+// A control that hides its real input inside a wrapper (the account picker)
+// names that input from the label text explicitly, so the list rows inside the
+// same <label> are not read out as part of its name.
+let labelSeq = 0;
+function nameByLabel(lab, node) {
+  if (!node || !node.__labelTarget) return;
+  if (!lab.id) lab.id = 'lbl' + (++labelSeq);
+  node.__labelTarget.setAttribute('aria-labelledby', lab.id);
 }
 function setFieldHint(fieldEl, hint) { const i = fieldEl && fieldEl.querySelector('.info'); if (i) i.title = hint; }
 
@@ -2623,7 +2628,7 @@ function avgOf(monthly) { const nz = monthly.filter(v => v > 0).length; const su
 function numCell(v, strong) { const td = el('td', 'num' + (v ? '' : ' zero') + (strong ? ' strong' : '')); td.textContent = money(v); return td; }
 function todayISO() { const d = new Date(); const p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); }
 function fmtDate(iso) { if (!iso) return '—'; const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso); if (!m) return iso; return new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); }
-function labelWrap(label, node) { const w = el('label', 'inline-field'); w.appendChild(el('span', null, label)); w.appendChild(node); return w; }
+function labelWrap(label, node) { const w = el('label', 'inline-field'); const lab = el('span', null, label); w.appendChild(lab); w.appendChild(node); nameByLabel(lab, node); return w; }
 // Draw the eye to a decision dropdown that still sits on its empty default —
 // amber glow until a real choice is made (used on import-flow selects that are
 // easy to scroll past but change where data lands).
@@ -2656,31 +2661,181 @@ function resolveAccountId(id) {
   toast('Added a Cash account to track cash spending');
   return (acc && acc.id) || '';
 }
+// The account picker is a type-to-filter combobox rather than a native
+// <select>: with a dozen accounts, typing the last 4 digits is faster than
+// scrolling. It returns a wrapper that stands in for the old select, so callers
+// keep using .value, .focus(), classList and the 'change' event unchanged.
+let acctComboSeq = 0;
 function accountSelect(s, value, noneLabel) {
-  const sel = document.createElement('select');
-  const o0 = el('option'); o0.value = ''; o0.textContent = noneLabel || '—'; sel.appendChild(o0);
+  const uid = 'acb' + (++acctComboSeq);
+  const none = noneLabel || '—';
+  const opts = [{ value: '', label: none, name: none, last4: '', group: null, hay: none.replace(/—/g, ' ').toLowerCase() }];
   // Only when there is no Cash account yet, otherwise the real one is already
   // listed below and two identical entries would be confusing.
-  if (!cashAccount(s)) {
-    const oc = el('option'); oc.value = CASH_OPT; oc.textContent = 'Cash';
-    if (value === CASH_OPT) oc.selected = true;
-    sel.appendChild(oc);
-  }
+  if (!cashAccount(s)) opts.push({ value: CASH_OPT, label: 'Cash', name: 'Cash', last4: '', group: null, hay: 'cash' });
   const groups = new Map();
   s.accounts.slice().sort((a, b) => (a.name || '').localeCompare(b.name || ''))
     .forEach(a => { const t = a.type || 'Other'; if (!groups.has(t)) groups.set(t, []); groups.get(t).push(a); });
   const typeOrder = (window.cloverStore.ACCOUNT_TYPES || []).filter(t => groups.has(t))
     .concat([...groups.keys()].filter(t => !(window.cloverStore.ACCOUNT_TYPES || []).includes(t)));
-  typeOrder.forEach(t => {
-    const og = document.createElement('optgroup'); og.label = t;
-    groups.get(t).forEach(a => {
-      const op = el('option'); op.value = a.id; op.textContent = a.name + (a.last4 ? ' ••' + a.last4 : '');
-      if (a.id === value) op.selected = true;
-      og.appendChild(op);
-    });
-    sel.appendChild(og);
+  typeOrder.forEach(t => groups.get(t).forEach(a => opts.push({
+    value: a.id, label: (a.name || '') + (a.last4 ? ' ••' + a.last4 : ''), name: a.name || '', last4: a.last4 || '', group: t,
+    hay: [a.name, a.last4, a.institution, t].filter(Boolean).join(' ').toLowerCase()
+  })));
+
+  const wrap = el('div', 'acct-combo');
+  const input = el('input', 'acct-combo-input');
+  input.type = 'text';
+  input.autocomplete = 'off';
+  input.spellcheck = false;
+  input.placeholder = none;
+  input.setAttribute('role', 'combobox');
+  input.setAttribute('aria-autocomplete', 'list');
+  input.setAttribute('aria-expanded', 'false');
+  input.setAttribute('aria-controls', uid + '-list');
+  const chev = el('span', 'acct-combo-chev'); chev.setAttribute('aria-hidden', 'true');
+  const pop = el('div', 'acct-combo-pop'); pop.hidden = true;
+  const list = el('div', 'acct-combo-list'); list.id = uid + '-list'; list.setAttribute('role', 'listbox');
+  const emptyRow = el('div', 'acct-combo-empty', 'No matching account'); emptyRow.hidden = true;
+  pop.appendChild(list); pop.appendChild(emptyRow);
+  wrap.appendChild(input); wrap.appendChild(chev); wrap.appendChild(pop);
+
+  // Build every row once; filtering only toggles `hidden`.
+  const groupEls = new Map();
+  opts.forEach((o, i) => {
+    let parent = list;
+    if (o.group) {
+      if (!groupEls.has(o.group)) {
+        const g = el('div', 'acct-combo-grp'); g.setAttribute('role', 'group');
+        const h = el('div', 'acct-combo-head', o.group); h.id = uid + '-g' + groupEls.size; h.setAttribute('role', 'presentation');
+        g.setAttribute('aria-labelledby', h.id); g.appendChild(h); list.appendChild(g);
+        groupEls.set(o.group, g);
+      }
+      parent = groupEls.get(o.group);
+    }
+    const row = el('div', 'acct-combo-opt'); row.id = uid + '-o' + i; row.setAttribute('role', 'option');
+    row.appendChild(el('span', 'acct-combo-name', o.name));
+    if (o.last4) row.appendChild(el('span', 'acct-combo-l4', '••' + o.last4));
+    if (o.value === '') row.classList.add('is-none');
+    o.row = row;
+    parent.appendChild(row);
   });
-  return sel;
+
+  let selected = opts.some(o => o.value === value) ? value : '';
+  let visible = opts.slice();
+  let active = -1;
+  const optFor = v => opts.find(o => o.value === v) || opts[0];
+  const showSelected = () => { input.value = selected === '' ? '' : optFor(selected).label; };
+  const markSelected = () => opts.forEach(o => {
+    o.row.setAttribute('aria-selected', o.value === selected ? 'true' : 'false');
+    o.row.classList.toggle('is-selected', o.value === selected);
+  });
+  const setActive = i => {
+    active = i;
+    visible.forEach((o, k) => o.row.classList.toggle('is-active', k === i));
+    if (i >= 0 && visible[i]) {
+      input.setAttribute('aria-activedescendant', visible[i].row.id);
+      if (!pop.hidden) visible[i].row.scrollIntoView({ block: 'nearest' });
+    } else input.removeAttribute('aria-activedescendant');
+  };
+  // Every whitespace-separated token must appear somewhere in name, last 4,
+  // institution or type, so "ally 48" and "4821" both narrow correctly.
+  const filter = q => {
+    const tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
+    visible = opts.filter(o => {
+      const ok = tokens.every(t => o.hay.includes(t));
+      o.row.hidden = !ok;
+      return ok;
+    });
+    groupEls.forEach((g, name) => { g.hidden = !visible.some(o => o.group === name); });
+    emptyRow.hidden = visible.length > 0;
+    list.hidden = visible.length === 0;
+    if (visible.length === 1) setActive(0);
+    else if (!tokens.length) setActive(visible.findIndex(o => o.value === selected));
+    else setActive(-1);
+  };
+  const open = () => {
+    if (!pop.hidden) return;
+    filter('');
+    pop.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+    // The modal body scrolls; bring the whole list into view so a field near
+    // the bottom of a form never hides its options below the fold.
+    pop.scrollIntoView({ block: 'nearest' });
+    if (active >= 0) visible[active].row.scrollIntoView({ block: 'nearest' });
+  };
+  const close = () => {
+    pop.hidden = true;
+    input.setAttribute('aria-expanded', 'false');
+    setActive(-1);
+  };
+  const commit = v => {
+    const changed = v !== selected;
+    selected = v;
+    markSelected();
+    showSelected();
+    if (changed) wrap.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const pick = o => { close(); commit(o.value); };
+
+  // The input's own native change event (fired on blur after typing) is not a
+  // selection change; keep it from reaching listeners on the wrapper.
+  input.addEventListener('change', ev => ev.stopPropagation());
+  let justFocused = false;
+  input.addEventListener('focus', () => { justFocused = true; open(); input.select(); });
+  // A mouse click that focuses the input would otherwise collapse the
+  // selection that focus just made, so the first keystroke would append.
+  input.addEventListener('mouseup', ev => { if (justFocused) ev.preventDefault(); justFocused = false; });
+  input.addEventListener('click', () => { justFocused = false; open(); });
+  input.addEventListener('input', () => { if (pop.hidden) { pop.hidden = false; input.setAttribute('aria-expanded', 'true'); } filter(input.value); });
+  input.addEventListener('blur', () => {
+    close();
+    if (input.value.trim() === '') commit('');
+    else showSelected();   // never commit a half-typed query
+  });
+  input.addEventListener('keydown', ev => {
+    const k = ev.key;
+    if (k === 'ArrowDown') {
+      ev.preventDefault();
+      if (pop.hidden) { open(); return; }
+      if (visible.length) setActive(Math.min(active + 1, visible.length - 1));
+    } else if (k === 'ArrowUp') {
+      ev.preventDefault();
+      if (!pop.hidden && visible.length) setActive(Math.max(active - 1, 0));
+    } else if (k === 'Enter') {
+      ev.preventDefault();
+      if (!pop.hidden) { ev.stopPropagation(); if (active >= 0 && visible[active]) pick(visible[active]); }
+    } else if (k === 'Escape' && !pop.hidden) {
+      // Close only the list; the modal's own Esc handler must not see this one.
+      ev.preventDefault(); ev.stopPropagation();
+      close(); showSelected(); input.select();
+    }
+  });
+  // mousedown keeps focus in the input so blur does not fire before the click.
+  pop.addEventListener('mousedown', ev => ev.preventDefault());
+  pop.addEventListener('mouseover', ev => {
+    const row = ev.target.closest('.acct-combo-opt');
+    const i = row ? visible.findIndex(o => o.row === row) : -1;
+    if (i >= 0 && i !== active) { active = i; visible.forEach((o, k) => o.row.classList.toggle('is-active', k === i)); input.setAttribute('aria-activedescendant', row.id); }
+  });
+  pop.addEventListener('click', ev => {
+    // The picker sits inside a <label>; cancelling the click stops the label
+    // from forwarding it to the input and reopening the list.
+    ev.preventDefault();
+    const row = ev.target.closest('.acct-combo-opt');
+    const o = row && opts.find(x => x.row === row);
+    if (o) pick(o);
+  });
+
+  Object.defineProperty(wrap, 'value', {
+    get: () => selected,
+    set: v => { selected = opts.some(o => o.value === v) ? v : ''; markSelected(); showSelected(); }
+  });
+  wrap.focus = () => input.focus();
+  wrap.__labelTarget = input;
+  markSelected();
+  showSelected();
+  return wrap;
 }
 
 function renderIncome(view) {
@@ -3328,7 +3483,7 @@ function incomeModal(existing) {
   body.appendChild(rwWrap);
   body.appendChild(otWrap);
   body.appendChild(retWrap);
-  const acctField = field('Account', fAcct, 'Which of your accounts the money went INTO — e.g. the bank or broker that received it. Optional, but lets you see income by account (like dividends per broker, or interest per bank).');
+  const acctField = field('Account', fAcct, 'Which of your accounts the money went INTO — e.g. the bank or broker that received it. Optional, but lets you see income by account (like dividends per broker, or interest per bank). Type to narrow the list, for example the last 4 digits.');
   body.appendChild(acctField);
   body.appendChild(field('Person', fPerson, 'Who this income belongs to — you, joint, or another person you track.'));
   const basisField = field('The amount you have is', fBasis, 'Which figure you are working from. Pick Net when you are reading a deposit or a cheque — Clover grosses it back up from the withholding below. Pick Gross when you are reading a 1099-R, which prints the full distribution before tax.');
@@ -4368,6 +4523,7 @@ const HELP_SECTIONS = [
       'Renewing can also consolidate: tick other CDs whose money rolled into the renewal and they\u2019re closed and linked, so nothing is counted twice. CDs also carry an optional Principal $ and a Start / opened date \u2014 if the start is blank, Clover estimates it (maturity \u2212 term); if the term is blank but both dates are known, it\u2019s calculated from them. Anything calculated rather than typed carries an \u2248 marker whose tooltip explains exactly how it was derived \u2014 so an automatic assumption can never pass as something you entered. Editing the value by hand clears the marker.',
       'Accounts can carry a Balance $ stamped with an as-of date (a CD’s Principal $ is its balance) — every change lands in the History tab, and each history entry shows the account number that was in effect when the edit was made. History always stays with the account through renewals; a consolidation logs a “Consolidated in” entry on the combined CD while each source keeps its own history under Closed.',
       'Use the \u29d7 CD timeline tab (next to Open/Closed — or click the CD type badge in the table) to open the CD maturity timeline: every term and renewal drawn to its real dates, consolidation arrows, a Today line, a maturing-by-quarter ladder, estimated interest (per year and year-to-date) in the summary cards — estimates only, never added to the Income page — and a “CD principal over time” chart that steps up whenever you enter or update a principal. Each row on the timeline carries a colored owner pill (their first name) next to the institution — click it to show only that owner’s CDs, click again to clear. The same colors are used by the owner badges in the table, and clicking an institution, owner, or beneficiary label there narrows the timeline and its charts too. Drag to pan, scroll to zoom at the cursor, double-click to reset.',
+      'Every account picker on a form lets you type to narrow it down: the last 4 digits, part of the name, the bank, or the type. Arrow keys move through what is left and Enter picks it.',
       'List beneficiaries so you can spot accounts that don’t have them set.',
       'Editing an account lets you Close it — with a warning of what’s tied to it (auto-pay and other bills) — and the date is tracked. Closed accounts move to the Closed tab and can be reopened.'
     ] },
@@ -5031,7 +5187,7 @@ function expenseModal(existing) {
     forField.style.display = (park || toll || e.forDate) ? '' : 'none';
     forLbl.nodeValue = toll && !park ? 'Toll issued day' : park ? 'Parking day' : 'Applies to (day)';
   };
-  const ACCT_HINT = 'The account or card the money came OUT of — e.g. Chase Checking, or Amex ••1234 if you put it on a card. Paid in notes or coins? Pick Cash and Clover keeps a Cash account for you.';
+  const ACCT_HINT = 'The account or card the money came OUT of — e.g. Chase Checking, or Amex ••1234 if you put it on a card. Paid in notes or coins? Pick Cash and Clover keeps a Cash account for you. Type to narrow the list, for example the last 4 digits.';
   const ACCT_HINT_TRANSFER = 'The account the money came OUT of — e.g. the checking account your paycheck was deposited into.';
   const acctField = field('Paid from', fAcct, ACCT_HINT);
   body.appendChild(acctField);
@@ -9757,4 +9913,13 @@ function importHistoryCard() {
   });
   card.appendChild(list);
   return card;
+}
+
+// Safety net: if the auth bridge already resolved before this listener
+// attached, pull the current state directly. It must stay the last top-level
+// statement: rendering reads module-level let/const values declared all through
+// this file, and touching one before its line has run throws and blanks the page.
+if (window.cloverAuth && window.cloverAuth.currentUser()) {
+  currentUser = window.cloverAuth.currentUser();
+  renderAuthState();
 }

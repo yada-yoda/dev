@@ -608,7 +608,57 @@ input.mirrored[readonly] { background: var(--surface-2); color: var(--text-muted
 .trend { font-size: 10px; margin-left: 1px; vertical-align: middle; }
 .rec-mark { font-size: 10px; color: var(--text-faint); margin-left: 3px; }
 /* Decision dropdowns still on their empty default — don't let them get missed. */
-select.attn-empty, .inline-field select.attn-empty { border-color: #d97706; box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.18); }
+select.attn-empty, .inline-field select.attn-empty,
+.acct-combo.attn-empty .acct-combo-input:not(:focus) { border-color: #d97706; box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.18); }
+
+/* Account picker: a text box that filters a grouped list as you type (see
+   accountSelect). Sized and bordered like the native selects beside it. */
+.acct-combo { position: relative; width: 100%; min-width: 0; }
+.acct-combo-input {
+  display: block; width: 100%; min-width: 0; height: 36px; padding: 0 30px 0 10px;
+  font-size: 14px; font-family: inherit; color: var(--text);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface);
+  text-overflow: ellipsis;
+}
+.field .acct-combo-input { padding-right: 30px; }
+.acct-combo-input::placeholder { color: var(--text-muted); opacity: 1; }
+.acct-combo-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
+.acct-combo-chev {
+  position: absolute; right: 12px; top: 50%; width: 7px; height: 7px; margin-top: -5px;
+  border-right: 1.5px solid var(--text-muted); border-bottom: 1.5px solid var(--text-muted);
+  transform: rotate(45deg); pointer-events: none;
+}
+.acct-combo-pop {
+  position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 70;
+  max-height: min(300px, 50vh); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md); padding: 4px 0;
+}
+.acct-combo-head { padding: 8px 10px 3px; font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.acct-combo-opt {
+  display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 5px 10px 5px 28px;
+  position: relative; font-size: 14px; color: var(--text); cursor: pointer;
+}
+.acct-combo-opt.is-none { color: var(--text-muted); }
+.acct-combo-opt.is-active { background: var(--accent-soft); }
+/* Selected row: bold plus a check mark, so it does not rely on color alone. */
+.acct-combo-opt.is-selected { font-weight: 600; }
+.acct-combo-opt.is-selected::before {
+  content: ''; position: absolute; left: 11px; top: 50%; width: 5px; height: 9px; margin-top: -6px;
+  border-right: 2px solid var(--accent-ink); border-bottom: 2px solid var(--accent-ink); transform: rotate(45deg);
+}
+.acct-combo-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acct-combo-l4 { flex-shrink: 0; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.acct-combo-empty { padding: 8px 10px; font-size: 13px; color: var(--text-muted); }
+/* In the import panel the picker sits beside its label on one line. */
+.inline-field:has(.acct-combo) { flex-wrap: wrap; max-width: 100%; }
+.inline-field .acct-combo { width: 260px; max-width: 100%; }
+.inline-field .acct-combo-input { height: 32px; font-size: 13px; }
+@media (pointer: coarse) {
+  .acct-combo-opt { min-height: 44px; }
+  /* iOS zooms the page into any text box under 16px. */
+  .acct-combo-input, .inline-field .acct-combo-input { font-size: 16px; }
+}
 .ded-amt { display: inline-flex; align-items: center; gap: 4px; }
 .ded-minus { color: var(--text-muted); font-weight: 600; }
 .trend.up { color: var(--expense); }

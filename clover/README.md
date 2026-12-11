@@ -45,6 +45,20 @@ computed client-side; nothing derived is stored.
 
 ## Changelog
 
+### v1.0.174: Type to find an account
+
+Account pickers now let you type to narrow the list. If you know the last 4
+digits of an account, type them and every other account drops out, so you no
+longer scroll through a long list to find it. Part of the name, the bank or the
+account type works too.
+
+This applies everywhere you pick an account: income, expenses, bills, and the
+dividend import. Arrow keys move through the list, Enter picks, and Esc puts
+back what was there.
+
+Also fixed: a timing bug could leave the page blank right after an update if
+you were already signed in. The app now finishes loading before it draws.
+
 ### v1.0.173 — Income form: fields sit where you need them
 
 Pick a category on the Add income form and the fields that go with it now show
