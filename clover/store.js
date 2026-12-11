@@ -392,7 +392,7 @@ function withDefaults(data) {
   return s;
 }
 
-const state = { _uid: null, _loaded: false, _dirty: false, years: {}, _yearLoading: {} };
+const state = { _uid: null, _loaded: false, _dirty: false, years: {}, _yearLoading: {}, _yearFailed: {} };
 const subscribers = new Set();
 let saveTimer = null;
 const yearSaveTimers = {};
@@ -737,6 +737,10 @@ window.cloverStore = {
 
   // --- per-year documents (income, paychecks, expensePayments, importBatches) ---
   isYearLoaded(y) { return !!state.years[String(y)]; },
+  // True when the last fetch of this year threw. The year then sits in memory
+  // as an EMPTY document, so anything that rewrites whole years (moving import
+  // dates, undoing an import) must refuse rather than save over the real one.
+  yearLoadFailed(y) { return !!state._yearFailed[String(y)]; },
   yearData(y) { return state.years[String(y)] || emptyYear(); },
   loadYear(y) {
     y = String(y);
@@ -744,7 +748,8 @@ window.cloverStore = {
     if (state._yearLoading[y]) return state._yearLoading[y];
     state._yearLoading[y] = (async () => {
       let data = null;
-      if (state._uid) { try { data = await window.cloverData.getYear(state._uid, y); } catch (e) { console.warn('year load failed:', e); } }
+      delete state._yearFailed[y];
+      if (state._uid) { try { data = await window.cloverData.getYear(state._uid, y); } catch (e) { console.warn('year load failed:', e); state._yearFailed[y] = true; } }
       state.years[y] = Object.assign(emptyYear(), data || {});
       if (migrateLegacyFees(state.years[y])) this.scheduleSaveYear(y);
       delete state._yearLoading[y];
@@ -767,12 +772,15 @@ window.cloverStore = {
     clearTimeout(yearSaveTimers[y]);
     yearSaveTimers[y] = setTimeout(() => this.flushYear(y), 600);
   },
+  // Resolves true once the year is saved (or there is no signed-in owner, so
+  // memory is all there is), false when it is not loaded or the write failed.
   async flushYear(y) {
     y = String(y);
     const d = state.years[y];
-    if (!state._uid || !d) return;
-    try { await window.cloverData.saveYear(state._uid, y, d); }
-    catch (e) { console.warn('year save failed:', e); window.cloverToast && window.cloverToast('⚠️ Couldn’t save — will retry', 'warn'); }
+    if (!d) return false;
+    if (!state._uid) return true;
+    try { await window.cloverData.saveYear(state._uid, y, d); return true; }
+    catch (e) { console.warn('year save failed:', e); window.cloverToast && window.cloverToast('⚠️ Couldn’t save — will retry', 'warn'); return false; }
   },
 
   // --- income ---
@@ -863,12 +871,21 @@ window.cloverStore = {
     this.scheduleSaveYear(y); notify();
   },
   undoImportBatch(y, batchId) {
-    // A batch can span multiple years — remove it from every loaded year.
+    // A batch can span multiple years — remove it from every loaded year. The
+    // caller loads every year first (moving an import's dates can carry entries
+    // into a neighbouring year). Only years that held part of it are saved.
     Object.keys(state.years).forEach(yr => {
       const d = state.years[yr];
-      ['income', 'expensePayments', 'paychecks', 'sales'].forEach(k => { d[k] = (d[k] || []).filter(e => e.batchId !== batchId); });
+      let changed = false;
+      ['income', 'expensePayments', 'paychecks', 'sales'].forEach(k => {
+        const before = (d[k] || []).length;
+        d[k] = (d[k] || []).filter(e => e.batchId !== batchId);
+        if (d[k].length !== before) changed = true;
+      });
+      const nb = (d.importBatches || []).length;
       d.importBatches = (d.importBatches || []).filter(b => b.id !== batchId);
-      this.scheduleSaveYear(yr);
+      if (d.importBatches.length !== nb) changed = true;
+      if (changed) this.scheduleSaveYear(yr);
     });
     if (state.recurring.some(r => r.batchId === batchId)) { state.recurring = state.recurring.filter(r => r.batchId !== batchId); scheduleSave(); }
     if ((state.settlements || []).some(x => x.batchId === batchId)) { state.settlements = state.settlements.filter(x => x.batchId !== batchId); scheduleSave(); }

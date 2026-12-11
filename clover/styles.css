@@ -657,6 +657,8 @@ select.attn-empty, .inline-field select.attn-empty,
 .inline-field:has(.acct-combo) { flex-wrap: wrap; max-width: 100%; }
 .inline-field .acct-combo { width: 260px; max-width: 100%; }
 .inline-field .acct-combo-input { height: 32px; font-size: 13px; }
+/* Income list toolbar: a little narrower so Category + Account share a row. */
+.inc-acct-filter .acct-combo { width: 220px; }
 @media (pointer: coarse) {
   .acct-combo-opt { min-height: 44px; }
   /* iOS zooms the page into any text box under 16px. */
@@ -685,6 +687,16 @@ select.attn-empty, .inline-field select.attn-empty,
 .mini-list { display: flex; flex-direction: column; }
 .mini-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); font-size: 13px; }
 .mini-row:first-child { border-top: none; }
+/* Import history: long file names wrap instead of pushing the buttons off a
+   phone screen; under 560px the buttons drop below the text. */
+.imp-hist-info { min-width: 0; overflow-wrap: anywhere; }
+.imp-hist-acts { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; flex-shrink: 0; }
+.imp-hist-acts .icon-btn { margin-left: 0; }
+@media (max-width: 560px) {
+  .imp-hist-row { flex-wrap: wrap; }
+  .imp-hist-acts { flex-shrink: 1; width: 100%; justify-content: flex-start; }
+}
+.shift-facts { margin: 8px 0 8px 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; line-height: 1.5; }
 .brow-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .budget-reminder { margin-bottom: 16px; }
 .convert-list { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }

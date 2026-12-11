@@ -5,7 +5,7 @@
 // sections render navigable placeholders until their phase.
 // ============================================================
 
-const VERSION = '1.0.175';
+const VERSION = '1.0.176';
 
 // Owner allowlist (client-side convenience gate). The REAL security
 // boundary is firestore.rules — this only improves UX by showing a
@@ -52,6 +52,7 @@ let activeMonth = 0;                 // 0 = All months
 let incomeTab = 'grid';             // 'grid' | 'list'
 let incomeAmountMode = 'gross';     // annual grid shows 'gross' | 'net' amounts
 let incomeCatFilter = 'all';
+let incomeAcctFilter = '';           // Income list: '' = all accounts, else an account id
 let accountsSort = { key: 'name', dir: 'asc' };
 let accountsFilter = null;   // { key, value } from clicking a value badge
 let deferredInstall = null;      // the browser's install prompt, saved for the Settings button
@@ -3064,9 +3065,41 @@ function incomeCatBadge(catId, text) {
   clickableBadge(b, ev => {
     ev.stopPropagation();
     incomeCatFilter = on ? 'all' : catId;
+    incomeSel.clear();
     renderView(currentRoute);
   }, 'Filter by ' + text);
   return b;
+}
+// Account pill on the Income list: same contract as the category pill. It
+// drives the Account picker's filter; clicking the active account clears it.
+function incomeAcctBadge(acctId, text) {
+  const b = badge(text, 'type');
+  const on = incomeAcctFilter === acctId;
+  b.title = on ? 'Showing only “' + text + '”. Click to clear.'
+               : 'Click to show only “' + text + '”';
+  clickableBadge(b, ev => {
+    ev.stopPropagation();
+    incomeAcctFilter = on ? '' : acctId;
+    incomeSel.clear();
+    renderView(currentRoute);
+  }, on ? 'Clear the account filter' : 'Filter by account ' + text);
+  return b;
+}
+// Pure: the Income list rows left after the month, category and account
+// filters. An account filter hides paychecks (they carry no account).
+function filterIncomeRows(rows, month, catFilter, acctFilter) {
+  let shown = rows;
+  if (month > 0) shown = shown.filter(r => monthIdx(r.date) === month - 1);
+  if (catFilter !== 'all') shown = shown.filter(r => r.categoryId === catFilter);
+  if (acctFilter) shown = shown.filter(r => r.kind !== 'paycheck' && (r.accountId || '') === acctFilter);
+  return shown;
+}
+// Sets `taxable` on exactly these income entries through the normal save
+// (which stamps and records edit history). Returns how many were saved.
+function bulkSetIncomeTaxable(store, year, entries, val) {
+  let n = 0;
+  entries.forEach(e => { if (store.saveIncome(year, Object.assign({}, e, { taxable: val }))) n++; });
+  return n;
 }
 function buildIncomeListCol(store, key) {
   switch (key) {
@@ -3083,7 +3116,11 @@ function buildIncomeListCol(store, key) {
         if (r.reinvested) { td.appendChild(document.createTextNode(' ')); td.appendChild(badge('↻ Reinvested', 'type')); }
         if (r.srcSub) td.appendChild(el('div', 'acct-sub', r.srcSub));
         return td; } };
-    case 'account': return { label: 'Account', key: 'account', value: r => r.account || '', cell: r => el('td', null, r.account || '—') };
+    case 'account': return { label: 'Account', key: 'account', value: r => r.account || '', cell: r => {
+        const td = el('td');
+        if (!r.account) { td.textContent = '—'; return td; }
+        td.appendChild(r.accountId ? incomeAcctBadge(r.accountId, r.account) : badge(r.account, 'type'));
+        return td; } };
     case 'via': return { label: 'Received via', key: 'via', value: r => r.via || '', cell: r => el('td', 'muted', r.via || '—') };
     case 'gross': return { label: 'Gross', key: 'gross', num: true, value: r => r.gross, cell: r => numCell(r.gross, true) };
     case 'net': return { label: 'Net', key: 'net', num: true, value: r => r.net, cell: r => numCell(r.net) };
@@ -3132,7 +3169,7 @@ function incomeList(data) {
       source, srcSub, reinvested: !!e.reinvested,
       account: store.accountName(e.accountId) || '', via: e.receivedVia || '', gross: amountOf(e), net: Number(e.net) || 0,
       person: store.personName(e.personId), status: e.status === 'pending' ? 'Pending' : 'Received', notes: e.notes || '', taxable: e.taxable || 'unknown',
-      categoryId: e.categoryId
+      categoryId: e.categoryId, accountId: e.accountId || ''
     });
   });
   data.paychecks.forEach(pc => rows.push({
@@ -3142,23 +3179,42 @@ function incomeList(data) {
     person: store.personName(pc.personId), status: pc.status || 'Received', notes: pc.notes || '', taxable: '',
     categoryId: pc.incomeCategoryId
   }));
-  let shown = rows;
-  if (activeMonth > 0) shown = shown.filter(r => monthIdx(r.date) === activeMonth - 1);
-  if (incomeCatFilter !== 'all') shown = shown.filter(r => r.categoryId === incomeCatFilter);
+  const shown = filterIncomeRows(rows, activeMonth, incomeCatFilter, incomeAcctFilter);
+  const filtered = incomeCatFilter !== 'all' || !!incomeAcctFilter;
+  const catLabel = incomeCatFilter !== 'all' ? store.incomeGroupName(incomeCatFilter) : '';
+  const acctLabel = incomeAcctFilter ? (store.accountName(incomeAcctFilter) || 'an account with no name') : '';
+  // Changing a filter clears the selection, so a bulk action never reaches
+  // rows that were picked under a different filter.
+  const setFilters = (cat, acct) => { incomeCatFilter = cat; incomeAcctFilter = acct; incomeSel.clear(); renderView(currentRoute); };
 
   const wrap = el('div');
   const bar = el('div', 'filter-bar');
   const catSel = select([{ value: 'all', label: 'All categories' }].concat(store.state.incomeCategories.map(c => ({ value: c.id, label: c.name }))), incomeCatFilter);
-  catSel.addEventListener('change', () => { incomeCatFilter = catSel.value; renderView(currentRoute); });
+  catSel.addEventListener('change', () => setFilters(catSel.value, incomeAcctFilter));
   bar.appendChild(labelWrap('Category', catSel));
-  bar.appendChild(el('div', 'muted', shown.length + ' shown (incl. paychecks)' + (activeMonth > 0 ? ' · ' + MONTHS[activeMonth - 1] : '')));
+  const acctSel = accountSelect(store.state, incomeAcctFilter, 'All accounts');
+  acctSel.addEventListener('change', () => setFilters(incomeCatFilter, acctSel.value === CASH_OPT ? '' : acctSel.value));
+  const acctWrap = labelWrap('Account', acctSel);
+  acctWrap.classList.add('inc-acct-filter');
+  bar.appendChild(acctWrap);
+  if (filtered) {
+    const clr = el('button', 'btn-ghost', 'Clear filters');
+    clr.title = 'Show every category and account again';
+    clr.addEventListener('click', () => setFilters('all', ''));
+    bar.appendChild(clr);
+  }
+  const total = filterIncomeRows(rows, activeMonth, 'all', '').length;
+  bar.appendChild(el('div', 'muted', (filtered ? shown.length + ' of ' + total + ' shown' : shown.length + ' shown')
+    + (incomeAcctFilter ? '' : ' (incl. paychecks)') + (activeMonth > 0 ? ' · ' + MONTHS[activeMonth - 1] : '')
+    + (filtered ? ' · only ' + [catLabel, acctLabel].filter(Boolean).join(' + ') : '')));
   const colsBtn = columnsButton('incomeList', INCOME_LIST_ALL_COLS, INCOME_LIST_DEFAULT_COLS, INCOME_LIST_COL_LABELS, 'Income list columns');
   colsBtn.style.marginLeft = 'auto';
   bar.appendChild(colsBtn);
   wrap.appendChild(bar);
 
   if (!shown.length) {
-    wrap.appendChild(emptyState('No income entries', 'Add income for ' + activeYear + (activeMonth > 0 ? ' / ' + MONTHS[activeMonth - 1] : '') + '.', '+ Add income', () => incomeModal(null)));
+    if (filtered) wrap.appendChild(emptyState('Nothing matches these filters', 'No ' + activeYear + ' income' + (activeMonth > 0 ? ' in ' + MONTHS[activeMonth - 1] : '') + ' for ' + [catLabel, acctLabel].filter(Boolean).join(' + ') + '.', 'Clear filters', () => setFilters('all', '')));
+    else wrap.appendChild(emptyState('No income entries', 'Add income for ' + activeYear + (activeMonth > 0 ? ' / ' + MONTHS[activeMonth - 1] : '') + '.', '+ Add income', () => incomeModal(null)));
     return wrap;
   }
 
@@ -3172,12 +3228,23 @@ function incomeList(data) {
     const incOnly = picked.filter(r => r.kind !== 'paycheck');
     const setTax = val => {
       if (!incOnly.length) { toast('Taxable applies to income entries, not paychecks', 'warn'); return; }
-      incOnly.forEach(r => store.saveIncome(activeYear, Object.assign({}, r.raw, { taxable: val })));
-      const skip = picked.length - incOnly.length;
       const lbl = val === 'yes' ? 'Yes' : val === 'no' ? 'No' : 'Unknown';
-      toast('Taxable set to ' + lbl + ' on ' + incOnly.length + ' entr' + (incOnly.length === 1 ? 'y' : 'ies')
-        + (skip ? ' (' + skip + ' paycheck' + (skip === 1 ? '' : 's') + ' skipped)' : ''));
-      incomeSel.clear(); renderView(currentRoute);
+      const skip = picked.length - incOnly.length;
+      const apply = () => {
+        const n = bulkSetIncomeTaxable(store, activeYear, incOnly.map(r => r.raw), val);
+        toast('Taxable set to ' + lbl + ' on ' + n + ' entr' + (n === 1 ? 'y' : 'ies')
+          + (skip ? ' (' + skip + ' paycheck' + (skip === 1 ? '' : 's') + ' skipped)' : ''));
+        incomeSel.clear(); renderView(currentRoute);
+      };
+      // A handful applies at once; a big batch asks first and names the filters.
+      if (incOnly.length <= 10) { apply(); return; }
+      const body = el('div');
+      body.appendChild(el('p', null, 'Set Taxable to ' + lbl + ' on ' + incOnly.length + ' entries?'));
+      body.appendChild(el('p', 'muted', filtered
+        ? 'These are the ticked rows in ' + activeYear + (activeMonth > 0 ? ' / ' + MONTHS[activeMonth - 1] : '') + ', filtered to ' + [catLabel && 'category ' + catLabel, acctLabel && 'account ' + acctLabel].filter(Boolean).join(' and ') + '.'
+        : 'These are the ticked rows in ' + activeYear + (activeMonth > 0 ? ' / ' + MONTHS[activeMonth - 1] : '') + ', with no category or account filter.'));
+      if (skip) body.appendChild(el('p', 'muted', skip + ' ticked paycheck' + (skip === 1 ? '' : 's') + ' will be left alone.'));
+      openModal({ title: 'Set Taxable', body, confirmLabel: 'Set to ' + lbl, onConfirm: apply });
     };
     const grp = el('div', 'bulk-grp');
     grp.appendChild(el('span', 'muted', 'Set taxable:'));
@@ -3476,7 +3543,26 @@ function incomeModal(existing) {
   [fFedWh, fStateWh].forEach(f => ['input', 'change'].forEach(ev =>
     f.__wrap.addEventListener(ev, () => { if (isRetMode()) recalcRet(); })));
   fBasis.addEventListener('change', syncCat);
-  fCat.addEventListener('change', () => { rebuildSubs(); syncCat(); });
+  // Roth dividends are not taxed, so picking a Roth account sets Taxable to No,
+  // unless the user has chosen a Taxable value by hand, or the category is a
+  // retirement distribution (syncCat owns that case). Switching away from Roth
+  // puts back whatever Taxable was before the rule set it. A saved entry is left
+  // alone until the user picks an account in this form.
+  let taxByHand = false, taxAuto = false, taxBeforeAuto = 'unknown';
+  let rothArmed = !(existing && existing.id);
+  fTax.addEventListener('change', () => { taxByHand = true; });
+  const applyRothTax = () => {
+    if (taxByHand || !rothArmed) return;
+    const a = s.accounts.find(x => x.id === fAcct.value);
+    const isRoth = !!(a && /\broth\b/i.test((a.name || '') + ' ' + (a.type || '')));
+    if (isRoth && !isRetMode()) {
+      if (!taxAuto) { taxBeforeAuto = fTax.value; fTax.value = 'no'; taxAuto = true; }
+    } else if (taxAuto) {
+      fTax.value = taxBeforeAuto; taxAuto = false;
+    }
+  };
+  fAcct.addEventListener('change', () => { rothArmed = true; applyRothTax(); });
+  fCat.addEventListener('change', () => { rebuildSubs(); applyRothTax(); syncCat(); });
 
   body.appendChild(field('Date', fDate, 'When you received this money. For pending items, the date you expect it.'));
   body.appendChild(field('Category', fCat, 'The type of income — e.g. Wages, Dividends, Interest, Rewards. Manage the list in Settings.'));
@@ -3510,7 +3596,7 @@ function incomeModal(existing) {
   const viaField = field('Received via', fVia, 'How the money arrived — e.g. Direct Deposit, PayPal, Venmo, check.');
   body.appendChild(viaField);
   const tRow = el('div', 'two-col');
-  tRow.appendChild(field('Taxable', fTax, 'Whether this income is taxable, if you know. Use Unknown if unsure.'));
+  tRow.appendChild(field('Taxable', fTax, 'Whether this income is taxable, if you know. Use Unknown if unsure. Picking a Roth account sets this to No for you.'));
   const flagsWrap = el('div', 'check-row'); flagsWrap.appendChild(cReinv); flagsWrap.appendChild(cPaid);
   const flagsField = field('Flags', flagsWrap);
   tRow.appendChild(flagsField);
@@ -3543,7 +3629,7 @@ function incomeModal(existing) {
     if (sub) fOtType.value = sub.name;
   });
 
-  rebuildSubs(); syncCat();
+  rebuildSubs(); applyRothTax(); syncCat();
 
   // A prefill without an id (e.g. "+ Income" from a settlement) is still a NEW
   // entry — title/toast key off a real id, not merely a truthy arg.
@@ -4465,7 +4551,9 @@ const HELP_SECTIONS = [
       'Annual grid view totals income by category across the months; List view shows every entry — and now includes your paychecks.',
       'List view has a checkbox on every row, and one in the header that takes everything currently shown. Tick a few and a bar appears: set Taxable to Yes, No or Unknown on all of them at once, or remove them together. Paychecks are skipped by the taxable change since wages carry no taxable flag. Turn on the Taxable column via ⚙ Columns to see the values.',
       'Settings has an \u201cAdd to home screen\u201d card for opening Clover from an icon instead of a browser tab. On Android, Windows or macOS Chrome it is a single Install button. On an iPhone or iPad, Safari gives no button for this, so the card lists the three taps instead, and says so plainly rather than showing something that cannot work.',
+      'Roth dividends are not taxed, so picking a Roth account on a new entry sets Taxable to No for you. You can still change it.',
       'Click a Category pill in List view to narrow the table to just that category — click it again (or set the dropdown back to All categories) to clear. It drives the same Category filter as the dropdown, so the two always match.',
+      'In List view, the Account box (or clicking an account pill in a row) shows only that account’s income, together with any Category filter. The header checkbox then selects just the rows on screen.',
       'In List view, each income row has a Duplicate button — a quick way to log something similar: it prefills a new entry from that row with the date set to today, so you just tweak what’s different. (Paychecks are duplicated from the Paychecks page.)',
       'Picking certain categories reveals tailored fields (e.g. a dividend’s ticker, a reward’s program/type, an IRA distribution’s withholdings).',
       'An inherited IRA or estate payout goes under Retirement / IRA, where Source offers Inheritance and Distribution type offers Inherited IRA (Estate) — plus the payer, the account it came out of, and federal/state tax withheld, which Net is worked out from. Either withholding field takes a percentage instead of a dollar amount — switch the $ beside it to % — since that is how withholding is usually set up (10% is the common default on an IRA distribution). The line underneath shows the conversion both ways, so you can check it against the 1099-R without reaching for a calculator.',
@@ -4552,6 +4640,7 @@ const HELP_SECTIONS = [
   { id: 'import', ico: '⇅', title: 'Import / Export', what: 'Get data in and out.',
     points: [
       'Import CSVs and broker files (dividends, interest, fees, expenses, paychecks, bills). Templates are provided for each.',
+      'When a file has both a “Date” and a “Posted Date” column, Clover uses Posted Date, the day the money actually arrived. M1 Finance’s “Date” runs one day later, so M1 imports made before v1.0.176 are dated a day late. To fix one, find it in Import history and press “Move back 1 day”: every entry from that import moves one day earlier, into the previous month or year where needed. “Undo date move” puts them back. Re-importing the same M1 file afterwards recognizes the payouts already there.',
       'Back up all your data to a file, or restore from one.'
     ] },
   { id: 'settings', ico: '⚙', title: 'Settings', what: 'Everything you can customize.',
@@ -8840,7 +8929,10 @@ const SETTLEMENTS_TEMPLATE_CSV = 'Settlement name,Case name,Status,Date filed,Cl
   + 'Example No-Proof Settlement,Doe v. Example Corp,Submitted,2026-03-01,2026-06-30,ABC12345,,PayPal,,,15.00,No,https://examplesettlement.com,\n';
 const IMPORT_FIELDS = {
   income: [
-    { key: 'date', label: 'Date', req: true, kw: ['date'] },
+    // Posted date first: when a file has both "Date" and "Posted Date" (M1
+    // Finance activity exports), Date runs one day after the money arrived.
+    // '=posted' matches a header that is exactly "Posted".
+    { key: 'date', label: 'Date', req: true, kw: ['posted date', 'date posted', '=posted', 'date'] },
     { key: 'gross', label: 'Gross amount', req: true, num: true, kw: ['gross', 'amount', 'paid', 'total'] },
     { key: 'net', label: 'Net (optional)', num: true, kw: ['net'] },
     { key: 'category', label: 'Category', kw: ['category', 'affiliate', 'reason'] },
@@ -8991,11 +9083,17 @@ function parseImportAmount(v) {
   const s = String(v).replace(/[$,\s()]/g, '');
   return parseFloat(s);
 }
+// First keyword (in order) found inside a header wins. A keyword starting with
+// '=' must equal the whole header instead.
 function guessColumn(headers, kw) {
-  const h = headers.map(x => (x || '').toLowerCase());
-  for (const k of kw) { const i = h.findIndex(x => x.includes(k)); if (i >= 0) return headers[i]; }
+  const h = headers.map(x => (x || '').toLowerCase().trim());
+  for (const k of kw) {
+    const i = k[0] === '=' ? h.indexOf(k.slice(1)) : h.findIndex(x => x.includes(k));
+    if (i >= 0) return headers[i];
+  }
   return '';
 }
+const isPostedHeader = hd => /\bposted\b/i.test(hd || '');
 function matchCategory(store, kind, text, fallbackId) {
   const cats = kind === 'income' ? store.state.incomeCategories : store.state.expenseCategories;
   const t = (text || '').toLowerCase().trim();
@@ -9035,8 +9133,12 @@ function importPreviewText(key, e, store, kind) {
 
 function buildImportEntries(store) {
   const { target, rows, mapping, fallbackCat } = importState;
-  const yd = store.yearData(activeYear);
-  const existingArr = target === 'income' ? yd.income : target === 'expenses' ? yd.expensePayments : target === 'paychecks' ? yd.paychecks : target === 'settlements' ? (store.state.settlements || []) : store.state.recurring;
+  // Rows land in the year of their own date, so compare against every loaded
+  // year, not just the one being viewed. The key uses the MAPPED date column.
+  const yearKey = target === 'income' ? 'income' : target === 'expenses' ? 'expensePayments' : target === 'paychecks' ? 'paychecks' : '';
+  const existingArr = yearKey
+    ? Object.keys(store.state.years).reduce((acc, yk) => acc.concat((store.state.years[yk] || {})[yearKey] || []), [])
+    : target === 'settlements' ? (store.state.settlements || []) : store.state.recurring;
   const existing = new Set(existingArr.map(e => dupKey(target, e)));
   const entries = []; let dupes = 0, skipped = 0;
   rows.forEach(row => {
@@ -9110,18 +9212,20 @@ const BROKER_PARSERS = [
   {
     key: 'm1', name: 'M1 Finance',
     detect: h => h.includes('Transaction Type') && h.includes('Symbol') && h.includes('Amount'),
-    dateNote: 'Dates shown use each row’s “Date” column; the “Posted Date” is kept too and tells same-day payouts apart (e.g. the same dividend hitting two of your accounts at that broker).',
+    dateNote: 'Dates use each row’s “Posted Date”, the day the money arrived (M1’s own site and statements use it too; the “Date” column runs a day later). The “Date” column is kept to tell same-day payouts apart (e.g. the same dividend hitting two of your accounts at that broker).',
     parse: rows => {
       const divs = [], buys = [], fees = [];
       rows.forEach((r, i) => {
         const row = i + 2;   // spreadsheet row number (header = row 1)
         const type = String(r['Transaction Type'] || '').toUpperCase();
-        const date = parseImportDate(r['Date'] || r['Posted Date']);
-        const postedDate = parseImportDate(r['Posted Date']);
+        // Posted Date is the real payment day; "Date" is one day later.
+        // Before v1.0.176 this read Date first, so every M1 import ran a day late.
+        const date = parseImportDate(r['Posted Date'] || r['Date']);
+        const listDate = parseImportDate(r['Date']);
         const symbol = String(r['Symbol'] || '').trim().toUpperCase();
         const amt = parseImportAmount(r['Amount']);
         if (!date || isNaN(amt)) return;
-        if (type === 'DIVIDEND' && amt > 0) divs.push({ date, postedDate, symbol, amount: amt, action: '', desc: r['Description'] || '', row });
+        if (type === 'DIVIDEND' && amt > 0) divs.push({ date, listDate, symbol, amount: amt, action: '', desc: r['Description'] || '', row });
         else if (type === 'PURCHASED' && symbol) buys.push({ date, symbol });
         else if (type === 'OTHER' && symbol && amt < 0) fees.push({ date, symbol, amount: Math.abs(amt), desc: r['Description'] || '', row });
       });
@@ -9269,18 +9373,25 @@ function analyzeDividendFile(store, rows, headers, filename) {
   });
   // Flag duplicates. DB matches are ACCOUNT-AWARE (resolved against the selected
   // "record under" account at review time): the same payout under a different
-  // Clover account is a new entry, not a duplicate. In-file repeats compare the
-  // posted date AND the special-dividend flag — the same date+stock+amount can be
-  // two real payouts (two accounts at the broker, or a special on top of a
-  // regular dividend).
+  // Clover account is a new entry, not a duplicate. In-file repeats compare M1's
+  // second date column AND the special-dividend flag, because the same
+  // date+stock+amount can be two real payouts (two accounts at the broker, or a special on top of
+  // a regular dividend).
   const dbMap = existingDividendAccountsByKey(store);
   const firstRowByKey = new Map();
   parsed.divs.forEach((d, i) => {
     d.uid = i;
     d.special = !!d.special || /special/i.test(d.action || '');
     const k = divKey(d) + '|' + (d.special ? 'S' : '');
-    const kf = k + '|' + (d.postedDate || '');
+    const kf = k + '|' + (d.listDate || '');
     d.dbAccts = dbMap.has(k) ? [...dbMap.get(k)] : null;
+    // An M1 payout imported before v1.0.176 sits in Clover one day late (it was
+    // filed under the "Date" column). Match it there too, so re-importing the
+    // same file does not add every dividend a second time.
+    if (!d.dbAccts && d.listDate && d.listDate !== d.date) {
+      const kl = divKey(Object.assign({}, d, { date: d.listDate })) + '|' + (d.special ? 'S' : '');
+      if (dbMap.has(kl)) { d.dbAccts = [...dbMap.get(kl)]; d.dbLate = true; }
+    }
     if (firstRowByKey.has(kf)) { d.dupFile = true; d.dupRow = firstRowByKey.get(kf); }
     else firstRowByKey.set(kf, d.row);
   });
@@ -9322,11 +9433,13 @@ function dividendReviewCard(store) {
       const row = el('div', 'mini-row');
       const left = el('div');
       const top = el('span');
-      top.appendChild(document.createTextNode(fmtDate(d.date) + (d.postedDate && d.postedDate !== d.date ? ' (posted ' + fmtDate(d.postedDate) + ')' : '') + ' · ' + (d.symbol || '—') + ' · ' + money(d.amount) + ' — CSV row ' + d.row + ' '));
+      top.appendChild(document.createTextNode(fmtDate(d.date) + ' · ' + (d.symbol || '—') + ' · ' + money(d.amount) + ' — CSV row ' + d.row + ' '));
       top.appendChild(badge(isDbDup(d) ? 'already recorded' : 'duplicate in file', 'amber'));
       left.appendChild(top);
       left.appendChild(el('div', 'acct-sub', isDbDup(d)
-        ? 'Matches a dividend already recorded under this same account for this date, stock, and amount.'
+        ? (d.dbLate
+          ? 'Already recorded under this account on ' + fmtDate(d.listDate) + ', one day late, by an import made before v1.0.176. To fix that date, use “Move back 1 day” on that import in Import history.'
+          : 'Matches a dividend already recorded under this same account for this date, stock, and amount.')
         : 'Same date + stock + amount as CSV row ' + d.dupRow + ' (which will import) — open both rows in Excel to compare.'));
       row.appendChild(left);
       const choice = select([{ value: 'skip', label: 'Merge (skip)' }, { value: 'add', label: 'Add as separate' }], st.choices[d.uid] || 'skip');
@@ -9832,6 +9945,13 @@ function importSection() {
     mapGrid.appendChild(field(f.label + (f.req ? ' *' : ''), sel));
   });
   card.appendChild(mapGrid);
+  // Say so when the date came from a posted-date column picked over a plain one.
+  const dateCol = importState.mapping.date;
+  if (dateCol && isPostedHeader(dateCol) && importState.headers.some(hd => hd !== dateCol && /date/i.test(hd))) {
+    card.appendChild(el('p', 'muted', 'Using “' + dateCol + '”, the day the money arrived. Pick another column above if you want that one instead.'));
+  }
+  // Duplicates are checked against every year, so make sure they are loaded.
+  if (importState.target !== 'subscriptions' && importState.target !== 'settlements') ensureYearsScanned(store);
 
   // fallback category (settlements have no category, so skip it there)
   const kind = (importState.target === 'expenses' || importState.target === 'subscriptions') ? 'expense' : 'income';
@@ -9909,15 +10029,246 @@ function importHistoryCard() {
   card.appendChild(el('h3', 'strip-title', 'Import history · ' + activeYear));
   const list = el('div', 'mini-list');
   batches.forEach(b => {
-    const row = el('div', 'mini-row');
-    row.appendChild(el('span', null, fmtDate((b.importedAt || '').slice(0, 10)) + ' · ' + b.count + ' ' + b.target + (b.source ? ' · ' + b.source : '')));
+    const row = el('div', 'mini-row imp-hist-row');
+    const info = el('div', 'imp-hist-info');
+    info.appendChild(el('span', null, fmtDate((b.importedAt || '').slice(0, 10)) + ' · ' + b.count + ' ' + b.target + (b.source ? ' · ' + b.source : '')));
+    const shift = batchDateShift(b);
+    if (shift) {
+      const n = Math.abs(shift);
+      const bd = badge('Dates moved ' + (shift < 0 ? 'back ' : 'forward ') + n + ' day' + (n === 1 ? '' : 's'), 'amber');
+      bd.title = 'Every entry from this import had its date changed by ' + n + ' day' + (n === 1 ? '' : 's') + ' after it was imported.';
+      info.appendChild(document.createTextNode(' '));
+      info.appendChild(bd);
+    }
+    row.appendChild(info);
+    const acts = el('div', 'imp-hist-acts');
+    // Only year-document entries with a plain `date` can be re-dated
+    // (income and expenses, dividend fees included).
+    if (b.target === 'income' || b.target === 'expenses') {
+      const why = 'For imports from a file whose date column runs a day late, such as M1 Finance activity exports before v1.0.176.';
+      if (shift === 0) {
+        const back = el('button', 'icon-btn', 'Move back 1 day');
+        back.title = 'Move every entry from this import one day earlier. ' + why;
+        back.addEventListener('click', () => confirmBatchDateShift(b, -1));
+        acts.appendChild(back);
+      } else if (shift === -1) {
+        const fwd = el('button', 'icon-btn', 'Undo date move');
+        fwd.title = 'Move every entry from this import forward one day, back to the dates it was imported with. ' + why;
+        fwd.addEventListener('click', () => confirmBatchDateShift(b, 1));
+        acts.appendChild(fwd);
+      }
+    }
     const undo = el('button', 'icon-btn danger', 'Undo');
-    undo.addEventListener('click', () => confirmRemove('this import of ' + b.count + ' ' + b.target + ' rows', () => store.undoImportBatch(activeYear, b.id)));
-    row.appendChild(undo);
+    undo.title = 'Remove every entry this import added, in every year';
+    undo.addEventListener('click', () => {
+      const body = el('div'); body.appendChild(el('p', null, 'Remove “this import of ' + b.count + ' ' + b.target + ' rows”? This can’t be undone.'));
+      openModal({ title: 'Remove', body, confirmLabel: 'Remove', onConfirm: () => {
+        // Entries whose dates were moved can sit in a neighbouring year, so open
+        // every year before removing. A year that failed to open is an empty
+        // stand-in, and removing would save it over the real one.
+        loadYearsForBatchWork(store).then(failed => {
+          if (failed.length) { toast('Could not open ' + failed.join(', ') + '. Nothing was removed.', 'warn'); return; }
+          store.undoImportBatch(activeYear, b.id);
+          toast('Removed');
+        });
+      } });
+    });
+    acts.appendChild(undo);
+    row.appendChild(acts);
     list.appendChild(row);
   });
   card.appendChild(list);
   return card;
+}
+
+// ---- Re-dating an import (v1.0.176) ----
+// M1 Finance activity files have "Date" and "Posted Date"; Date runs one day
+// late, and Clover imported it until v1.0.176. These move every entry of one
+// import by whole days, all or nothing, and can be reversed.
+const SHIFT_KEYS = ['income', 'expensePayments'];
+function batchDateShift(b) { return Number(b && b.dateShiftDays) || 0; }
+// Calendar arithmetic on the YYYY-MM-DD string through UTC parts: no time
+// zone or DST can turn one day into zero or two. '' for a malformed date.
+function shiftISODate(iso, days) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+  if (!m) return '';
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3] + days));
+  if (isNaN(d)) return '';
+  return String(d.getUTCFullYear()).padStart(4, '0') + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0');
+}
+// Pure: what moving batch `batchId` by `days` would do, over a map of year
+// key -> year document. An entry stays in its document unless its date's
+// year changes; then it goes to the new year's document.
+function planBatchDateShift(years, batchId, days) {
+  const items = [], bad = [];
+  let rec = null;
+  Object.keys(years).sort().forEach(yk => {
+    const d = years[yk]; if (!d) return;
+    if (!rec) rec = (d.importBatches || []).find(b => b.id === batchId) || null;
+    SHIFT_KEYS.forEach(key => (d[key] || []).forEach(e => {
+      if (!e || e.batchId !== batchId) return;
+      const to = shiftISODate(e.date, days);
+      if (!to) { bad.push({ key, id: e.id, date: e.date, year: yk }); return; }
+      const toDoc = e.date.slice(0, 4) === to.slice(0, 4) ? yk : to.slice(0, 4);
+      items.push({ key, id: e.id, from: e.date, to, fromYear: yk, toDoc });
+    }));
+  });
+  items.sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
+  return {
+    items, bad, record: rec, currentShift: batchDateShift(rec),
+    monthChanges: items.filter(i => i.from.slice(0, 7) !== i.to.slice(0, 7)).length,
+    yearChanges: items.filter(i => i.from.slice(0, 4) !== i.to.slice(0, 4)).length,
+    first: items.length ? items[0].from : '', last: items.length ? items[items.length - 1].from : '',
+    targetDocs: [...new Set(items.map(i => i.toDoc))]
+  };
+}
+// The guard against applying twice: back only from 0, forward only from -1.
+function batchShiftAllowed(current, days) { return (days === -1 && current === 0) || (days === 1 && current === -1); }
+// Applies a plan in memory. Every document named in the plan must be present
+// in `years`. A moving entry is written into its new year BEFORE it leaves
+// the old one. Keeps id, batchId and every other field; only `date` changes.
+// The batch record's dateShiftDays is kept the same in every year that holds
+// the record, and the record is added to a year that newly holds entries
+// (marked shiftAdded, so moving back removes it again). Returns the set of
+// documents changed and the subset that gained entries.
+function applyBatchDateShift(years, plan, batchId, days) {
+  const touched = new Set(), gained = new Set();
+  const moves = [];
+  plan.items.forEach(it => {
+    const arr = years[it.fromYear][it.key];
+    const idx = arr.findIndex(e => e && e.id === it.id && e.batchId === batchId);
+    if (idx < 0) throw new Error('entry ' + it.id + ' not found in ' + it.fromYear);
+    const e = arr[idx];
+    if (it.toDoc === it.fromYear) { e.date = it.to; touched.add(it.fromYear); return; }
+    moves.push({ it, e, idx });
+  });
+  // Entries crossing a year: every copy is written before any original is
+  // removed. The record remembers where each one sat (movedFrom), so moving
+  // back puts it at the same place and the year reads exactly as before.
+  const back = (plan.record && plan.record.movedFrom) || {};
+  const at = m => (back[m.it.id] != null ? back[m.it.id] : Number.MAX_SAFE_INTEGER);
+  moves.slice().sort((a, b) => at(a) - at(b)).forEach(m => {
+    const dst = years[m.it.toDoc];
+    if (!Array.isArray(dst[m.it.key])) dst[m.it.key] = [];
+    dst[m.it.key].splice(Math.min(at(m), dst[m.it.key].length), 0, Object.assign({}, m.e, { date: m.it.to }));
+    touched.add(m.it.toDoc); gained.add(m.it.toDoc);
+  });
+  moves.forEach(m => {
+    const arr = years[m.it.fromYear][m.it.key];
+    arr.splice(arr.indexOf(m.e), 1);
+    touched.add(m.it.fromYear);
+  });
+  const newShift = plan.currentShift + days;
+  let movedFrom = null;
+  if (newShift) { movedFrom = Object.assign({}, back); moves.forEach(m => { movedFrom[m.it.id] = m.idx; }); }
+  const stampRec = r => {
+    if (newShift) r.dateShiftDays = newShift; else delete r.dateShiftDays;
+    if (movedFrom && Object.keys(movedFrom).length) r.movedFrom = movedFrom; else delete r.movedFrom;
+    return r;
+  };
+  const holdsEntries = yk => SHIFT_KEYS.some(k => (years[yk][k] || []).some(e => e && e.batchId === batchId));
+  Object.keys(years).forEach(yk => {
+    const d = years[yk]; if (!d) return;
+    const list = d.importBatches || [];
+    const i = list.findIndex(b => b.id === batchId);
+    if (i < 0) {
+      if (plan.record && holdsEntries(yk)) {
+        d.importBatches = list.concat([stampRec(Object.assign({}, plan.record, { shiftAdded: true }))]);
+        touched.add(yk);
+      }
+      return;
+    }
+    if (list[i].shiftAdded && !holdsEntries(yk)) { d.importBatches = list.filter((_, j) => j !== i); touched.add(yk); return; }
+    // Copy instead of editing in place: right after an import the same record
+    // object sits in several years, and each year gets its own copy here.
+    d.importBatches = list.slice(); d.importBatches[i] = stampRec(Object.assign({}, list[i]));
+    touched.add(yk);
+  });
+  return { touched, gained };
+}
+// Every year an import could touch: the app's year list, the year before the
+// earliest (a Jan 1 entry moves into it), and anything already open. Resolves
+// with the years that failed to load.
+async function loadYearsForBatchWork(store, extra) {
+  const ys = new Set(yearsAvailable().map(String));
+  const nums = [...ys].map(Number);
+  ys.add(String(Math.min(...nums) - 1));
+  Object.keys(store.state.years).forEach(y => ys.add(y));
+  (extra || []).forEach(y => ys.add(String(y)));
+  await Promise.all([...ys].map(y => store.loadYear(y)));
+  return [...ys].filter(y => store.yearLoadFailed(y)).sort();
+}
+// Load, plan and check; null plus a toast when it cannot go ahead.
+async function prepareBatchDateShift(store, batchId, days) {
+  let failed = await loadYearsForBatchWork(store);
+  if (failed.length) { toast('Could not open ' + failed.join(', ') + '. No dates were changed.', 'warn'); return null; }
+  let plan = planBatchDateShift(store.state.years, batchId, days);
+  const missing = plan.targetDocs.filter(y => !store.isYearLoaded(y));
+  if (missing.length) {
+    failed = await loadYearsForBatchWork(store, missing);
+    if (failed.length) { toast('Could not open ' + failed.join(', ') + '. No dates were changed.', 'warn'); return null; }
+    plan = planBatchDateShift(store.state.years, batchId, days);
+  }
+  if (!plan.record) { toast('That import is no longer in your data.', 'warn'); return null; }
+  if (!batchShiftAllowed(plan.currentShift, days)) { toast(days < 0 ? 'This import’s dates were already moved back.' : 'This import’s dates are already where they were imported.', 'warn'); return null; }
+  if (plan.bad.length) { toast(plan.bad.length + ' entr' + (plan.bad.length === 1 ? 'y has' : 'ies have') + ' a date Clover cannot read, so no dates were changed.', 'warn'); return null; }
+  if (!plan.items.length) { toast('No entries from this import are left to move.', 'warn'); return null; }
+  return plan;
+}
+function confirmBatchDateShift(b, days) {
+  const store = window.cloverStore;
+  prepareBatchDateShift(store, b.id, days).then(plan => {
+    if (!plan) return;
+    const n = plan.items.length;
+    const ex = plan.items.find(i => i.from.slice(0, 7) !== i.to.slice(0, 7)) || plan.items[0];
+    const body = el('div');
+    body.appendChild(el('p', null, 'Move ' + n + ' entr' + (n === 1 ? 'y' : 'ies') + ' from this import ' + (days < 0 ? 'one day earlier' : 'one day later, back to their imported dates') + '?'));
+    const ul = el('ul', 'shift-facts');
+    ul.appendChild(el('li', null, 'Current dates run from ' + fmtDate(plan.first) + ' to ' + fmtDate(plan.last) + '.'));
+    ul.appendChild(el('li', null, plan.monthChanges + ' will change month and ' + plan.yearChanges + ' will change year.'));
+    ul.appendChild(el('li', null, 'For example: ' + fmtDate(ex.from) + ' becomes ' + fmtDate(ex.to) + '.'));
+    body.appendChild(ul);
+    const outside = plan.targetDocs.filter(y => !yearsAvailable().includes(+y));
+    if (outside.length) body.appendChild(el('p', 'muted', 'Some entries will move into ' + outside.join(', ') + ', which is not in your year list. Add it under Settings to see them.'));
+    body.appendChild(el('p', 'muted', days < 0 ? 'Only the dates change. You can move them forward again from Import history.' : 'Only the dates change.'));
+    openModal({ title: days < 0 ? 'Move dates back 1 day' : 'Undo date move', body, confirmLabel: days < 0 ? 'Move back 1 day' : 'Move forward 1 day', onConfirm: () => {
+      runBatchDateShift(store, b.id, days);
+    } });
+  });
+}
+// Re-plans at commit time (the data may have changed while the dialog was
+// open), applies in memory, then saves. Years that gain entries are saved
+// first; if any save fails, every changed year goes back to its snapshot and
+// the years already saved are saved again, so nothing is lost or doubled.
+async function runBatchDateShift(store, batchId, days) {
+  const plan = await prepareBatchDateShift(store, batchId, days);
+  if (!plan) return;
+  const years = store.state.years;
+  const snap = {};
+  Object.keys(years).forEach(k => { snap[k] = JSON.stringify(years[k]); });
+  let res;
+  try { res = applyBatchDateShift(years, plan, batchId, days); }
+  catch (e) {
+    console.warn(e);
+    Object.keys(snap).forEach(k => { years[k] = JSON.parse(snap[k]); });
+    toast('Something did not line up, so no dates were changed.', 'warn'); renderView(currentRoute); return;
+  }
+  const order = [...res.gained, ...[...res.touched].filter(k => !res.gained.has(k))];
+  const saved = [];
+  for (const k of order) {
+    if (await store.flushYear(k)) { saved.push(k); continue; }
+    // Put every changed year back, then re-save the ones already written.
+    res.touched.forEach(t => { years[t] = JSON.parse(snap[t]); });
+    const stuck = [];
+    for (const s of saved) { if (!(await store.flushYear(s))) stuck.push(s); }
+    if (!stuck.length) toast('Could not save ' + k + ', so nothing was moved. All ' + plan.items.length + ' entries keep their dates.', 'warn');
+    else toast('Could not save ' + k + '. Nothing was moved here, but ' + stuck.join(', ') + ' was already saved with moved copies and could not be put back, so some entries may show twice after a reload. Make any edit in ' + stuck.join(', ') + ' to save it again.', 'warn');
+    renderView(currentRoute);
+    return;
+  }
+  const n = plan.items.length;
+  toast('Moved ' + n + ' entr' + (n === 1 ? 'y' : 'ies') + (days < 0 ? ' back' : ' forward') + ' 1 day');
+  renderView(currentRoute);
 }
 
 // Safety net: if the auth bridge already resolved before this listener

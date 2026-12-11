@@ -45,6 +45,26 @@ computed client-side; nothing derived is stored.
 
 ## Changelog
 
+### v1.0.176: Roth accounts set Taxable to No, and M1 dates are right
+
+Dividends inside a Roth account are not taxed. So when you pick a Roth
+account on the Add income form, Taxable now switches to No for you. You can
+still change it, and once you do, Clover leaves your choice alone. Opening a
+saved entry does not change it.
+
+To mark a Roth account's older entries too, the Income list can now be
+filtered by account. Pick it in the new Account box, or click the account in
+any row. The header checkbox then ticks only the rows you can see, and
+changing Taxable on more than 10 rows asks first.
+
+Dividends imported from M1 Finance were dated one day late. M1's activity
+file has two date columns, and Clover used "Date", which runs a day after
+the money arrived. Imports now use "Posted Date", the same day M1's website
+and statements show. For imports you already made, the Import history has a
+"Move back 1 day" button that shifts every entry from that import one day
+earlier, into the previous month or year where needed. "Undo date move"
+puts them back if you change your mind.
+
 ### v1.0.175: The account list really narrows now
 
 Typing in an account picker now hides the accounts that do not match. Before,
