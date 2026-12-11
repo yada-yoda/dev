@@ -45,6 +45,16 @@ computed client-side; nothing derived is stored.
 
 ## Changelog
 
+### v1.0.180: Roth dividend imports are not taxable, and bulk Taxable skips unchanged rows
+
+Dividends inside a Roth account are not taxed, but an import still marked
+every one of them Taxable, so you had to fix them by hand afterwards. Now,
+when "Record dividends under" is a Roth account, the imported dividends are
+saved as not taxable, and the preview says so. Fees and interest are not
+affected. Also, setting Taxable on many ticked Income rows used to re-save
+every row, even ones that already had that value. It now leaves those alone,
+and the message says how many changed and how many already were.
+
 ### v1.0.179: Estate runbook
 
 Whoever settles your estate has to find every account before they can do

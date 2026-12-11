@@ -5,7 +5,7 @@
 // sections render navigable placeholders until their phase.
 // ============================================================
 
-const VERSION = '1.0.179';
+const VERSION = '1.0.180';
 
 // Owner allowlist (client-side convenience gate). The REAL security
 // boundary is firestore.rules — this only improves UX by showing a
@@ -3143,10 +3143,21 @@ function filterIncomeRows(rows, month, catFilter, acctFilter) {
 }
 // Sets `taxable` on exactly these income entries through the normal save
 // (which stamps and records edit history). Returns how many were saved.
+// Rows that already have the chosen value are left untouched (no re-stamp);
+// a missing value counts as 'unknown', as the list shows it. Returns
+// { saved, same }.
 function bulkSetIncomeTaxable(store, year, entries, val) {
-  let n = 0;
-  entries.forEach(e => { if (store.saveIncome(year, Object.assign({}, e, { taxable: val }))) n++; });
-  return n;
+  let saved = 0, same = 0;
+  entries.forEach(e => {
+    if ((e.taxable || 'unknown') === val) { same++; return; }
+    if (store.saveIncome(year, Object.assign({}, e, { taxable: val }))) saved++;
+  });
+  return { saved, same };
+}
+// Roth accounts hold untaxed dividends. Shared by the Add income form and the
+// dividend import.
+function isRothAccount(a) {
+  return !!(a && /\broth\b/i.test((a.name || '') + ' ' + (a.type || '')));
 }
 function buildIncomeListCol(store, key) {
   switch (key) {
@@ -3306,9 +3317,12 @@ function incomeList(data) {
       const lbl = val === 'yes' ? 'Yes' : val === 'no' ? 'No' : 'Unknown';
       const skip = picked.length - incOnly.length;
       const apply = () => {
-        const n = bulkSetIncomeTaxable(store, activeYear, incOnly.map(r => r.raw), val);
-        toast('Taxable set to ' + lbl + ' on ' + n + ' entr' + (n === 1 ? 'y' : 'ies')
-          + (skip ? ' (' + skip + ' paycheck' + (skip === 1 ? '' : 's') + ' skipped)' : ''));
+        const res = bulkSetIncomeTaxable(store, activeYear, incOnly.map(r => r.raw), val);
+        const n = res.saved;
+        const skipTxt = skip ? ' (' + skip + ' paycheck' + (skip === 1 ? '' : 's') + ' skipped)' : '';
+        if (!n) toast('All ' + incOnly.length + ' ticked entr' + (incOnly.length === 1 ? 'y is' : 'ies are') + ' already set to ' + lbl + '.' + skipTxt);
+        else toast('Taxable set to ' + lbl + ' on ' + n + ' entr' + (n === 1 ? 'y' : 'ies') + '.'
+          + (res.same ? ' ' + res.same + ' already ' + (res.same === 1 ? 'was' : 'were') + '.' : '') + skipTxt);
         incomeSel.clear(); renderView(currentRoute);
       };
       // A handful applies at once; a big batch asks first and names the filters.
@@ -3628,8 +3642,7 @@ function incomeModal(existing) {
   fTax.addEventListener('change', () => { taxByHand = true; });
   const applyRothTax = () => {
     if (taxByHand || !rothArmed) return;
-    const a = s.accounts.find(x => x.id === fAcct.value);
-    const isRoth = !!(a && /\broth\b/i.test((a.name || '') + ' ' + (a.type || '')));
+    const isRoth = isRothAccount(s.accounts.find(x => x.id === fAcct.value));
     if (isRoth && !isRetMode()) {
       if (!taxAuto) { taxBeforeAuto = fTax.value; fTax.value = 'no'; taxAuto = true; }
     } else if (taxAuto) {
@@ -4725,6 +4738,7 @@ const HELP_SECTIONS = [
     points: [
       'Import CSVs and broker files (dividends, interest, fees, expenses, paychecks, bills). Templates are provided for each.',
       'When a file has both a “Date” and a “Posted Date” column, Clover uses Posted Date, the day the money actually arrived. M1 Finance’s “Date” runs one day later, so M1 imports made before v1.0.176 are dated a day late. To fix one, find it in Import history and press “Move back 1 day”: every entry from that import moves one day earlier, into the previous month or year where needed. “Undo date move” puts them back. Re-importing the same M1 file afterwards recognizes the payouts already there.',
+      'Dividends imported under a Roth account are recorded as not taxable. Pick the account under “Record dividends under” and the preview says so.',
       'Back up all your data to a file, or restore from one.'
     ] },
   { id: 'settings', ico: '⚙', title: 'Settings', what: 'Everything you can customize.',
@@ -9893,6 +9907,8 @@ function dividendReviewCard(store) {
   acctSel.addEventListener('change', () => { st.accountId = resolveAccountId(acctSel.value); renderView(currentRoute); });
   optRow.appendChild(labelWrap('Record dividends under', acctSel));
   card.appendChild(optRow);
+  const divRoth = isRothAccount(s.accounts.find(x => x.id === st.accountId));
+  if (divRoth) card.appendChild(el('p', 'muted', 'Dividends in this Roth account will be recorded as not taxable.'));
   card.appendChild(el('p', 'muted', 'This tags every imported dividend as belonging to one of YOUR Clover accounts (e.g. your brokerage account on the Accounts page). The broker’s file doesn’t say which internal account paid — if you keep more than one account at this broker, either import the whole file under one Clover account, or run the import twice with separate per-account exports if the broker offers them.'));
 
   // Conflict review — DB duplicates are judged against the CURRENTLY selected
@@ -10011,6 +10027,7 @@ function dividendReviewCard(store) {
 
   const actions = el('div', 'io-actions');
   const impTotal = importable.length + intGo.length;
+  const divTaxable = divRoth ? 'no' : 'yes';
   const impBtn = el('button', 'btn-primary', 'Import ' + impTotal + ' entr' + (impTotal === 1 ? 'y' : 'ies'));
   impBtn.disabled = !impTotal && !(st.includeFees && st.fees.length);
   impBtn.addEventListener('click', async () => {
@@ -10021,7 +10038,7 @@ function dividendReviewCard(store) {
       const yr = +d.date.slice(0, 4);
       (byYear[yr] = byYear[yr] || []).push({
         date: d.date, gross: d.amount, net: d.amount, categoryId: divCat.id, subId: '',
-        accountId: st.accountId || '', personId: me, status: 'received', taxable: 'yes',
+        accountId: st.accountId || '', personId: me, status: 'received', taxable: divTaxable,
         symbol: d.symbol || '', action: d.action || d.qualified || '', reinvested: !!d.reinvested,
         receivedVia: st.broker, notes: ''
       });
