@@ -45,6 +45,22 @@ computed client-side; nothing derived is stored.
 
 ## Changelog
 
+### v1.0.178: Accounts record how they pass on death
+
+Whoever settles your estate needs to know more than who the beneficiaries are.
+Each account now has three more fields for that. Contingent beneficiaries are
+the people who inherit if every primary beneficiary has died, with their own
+percentages that add up to 100. How it passes says whether the account goes to
+the named beneficiaries, a joint owner, a trust, or through the will. Held in a
+trust is a tick box for accounts titled in a trust's name.
+
+All three sit under Beneficiaries when you edit an account, and they show up in
+the export file. The Accounts table can show them too: turn them on under
+Columns. How it passes glows amber on savings, checking, CD, brokerage and
+retirement accounts until you pick an answer. An upcoming Estate runbook page
+will print all of this in one place for your will and trust papers. Accounts you
+have not edited stay exactly as they were.
+
 ### v1.0.177: Income list can show the date each entry was added
 
 After a bulk catch-up it helps to see which entries went in when, since that

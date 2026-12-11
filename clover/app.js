@@ -5,7 +5,7 @@
 // sections render navigable placeholders until their phase.
 // ============================================================
 
-const VERSION = '1.0.177';
+const VERSION = '1.0.178';
 
 // Owner allowlist (client-side convenience gate). The REAL security
 // boundary is firestore.rules — this only improves UX by showing a
@@ -662,7 +662,9 @@ const HIST_LABELS = {
   balance: 'Balance', consolidatedIn: 'Consolidated in',
   fedWithheld: 'Federal tax withheld', stateWithheld: 'State tax withheld',
   fedWithheldPct: 'Federal withholding rate', stateWithheldPct: 'State withholding rate',
-  amountBasis: 'Amount entered as'
+  amountBasis: 'Amount entered as',
+  beneficiaries: 'Beneficiaries', contingentBeneficiaries: 'Contingent beneficiaries',
+  passesBy: 'How it passes', heldInTrust: 'Held in a trust'
 };
 function prettyKey(k) { return k.replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase()).replace(/\s*Id\b/, '').trim(); }
 function histFieldLabel(f) { return HIST_LABELS[f] || prettyKey(f); }
@@ -674,6 +676,7 @@ function histValueText(store, field, v) {
   if (HIST_MONEY.has(field) && v !== '' && !isNaN(parseFloat(v))) return '$' + Number(v).toFixed(2);
   if (/^(accountId|toAccountId|fromAccountId|backupAccountId|consolidatedIntoId)$/.test(field)) return store.accountName(v) || String(v);
   if (field === 'personId') return store.personName(v) || String(v);
+  if (field === 'passesBy') return passesByLabel(v);
   if (field === 'recurringId') { const r = (store.state.recurring || []).find(x => x.id === v); return r ? r.name : String(v); }
   if (field === 'categoryId' || field === 'incomeCategoryId') {
     const a = store.expenseGroupName(v), b = store.incomeGroupName(v);
@@ -1416,20 +1419,32 @@ function categoryCard(kind, groups) {
 // ============================================================
 // Accounts view
 // ============================================================
-const ACCT_COL_LABELS = { name: 'Name', institution: 'Institution', type: 'Type', last4: 'Last 4', owner: 'Owner', flags: 'Flags', apy: 'APY', balance: 'Balance', cdTerm: 'CD term', cdMaturity: 'CD maturity', beneficiaries: 'Beneficiaries', closedDate: 'Closed on', notes: 'Notes' };
-const ACCT_ALL_COLS = ['name', 'institution', 'type', 'last4', 'owner', 'flags', 'apy', 'balance', 'cdTerm', 'cdMaturity', 'beneficiaries', 'closedDate', 'notes'];
+const ACCT_COL_LABELS = { name: 'Name', institution: 'Institution', type: 'Type', last4: 'Last 4', owner: 'Owner', flags: 'Flags', apy: 'APY', balance: 'Balance', cdTerm: 'CD term', cdMaturity: 'CD maturity', beneficiaries: 'Beneficiaries', contingentBeneficiaries: 'Contingent', passesBy: 'How it passes', heldInTrust: 'In trust', closedDate: 'Closed on', notes: 'Notes' };
+const ACCT_ALL_COLS = ['name', 'institution', 'type', 'last4', 'owner', 'flags', 'apy', 'balance', 'cdTerm', 'cdMaturity', 'beneficiaries', 'contingentBeneficiaries', 'passesBy', 'heldInTrust', 'closedDate', 'notes'];
 const ACCT_DEFAULT_COLS = ['name', 'institution', 'type', 'last4', 'owner', 'apy', 'flags'];
 // Beneficiaries: an array of {name, pct}. Legacy free-text strings still read
 // (as one entry) so nothing is lost before an account is next edited.
-function beneficiaryList(a) {
-  const b = a && a.beneficiaries;
+// `key` reads the contingent list (same shape) through the same path.
+function beneficiaryList(a, key) {
+  const b = a && a[key || 'beneficiaries'];
   if (Array.isArray(b)) return b.filter(x => x && ((x.name || '').trim() || (x.pct !== '' && x.pct != null)));
   if (typeof b === 'string' && b.trim()) return [{ name: b.trim(), pct: '' }];
   return [];
 }
-function beneficiaryText(a) {
-  return beneficiaryList(a).map(b => (b.name || '').trim() + (b.pct !== '' && b.pct != null ? ' (' + b.pct + '%)' : '')).filter(s => s).join(', ');
+function beneficiaryText(a, key) {
+  return beneficiaryList(a, key).map(b => (b.name || '').trim() + (b.pct !== '' && b.pct != null ? ' (' + b.pct + '%)' : '')).filter(s => s).join(', ');
 }
+function contingentText(a) { return beneficiaryText(a, 'contingentBeneficiaries'); }
+// How an account passes on death. '' = not set yet.
+const PASSES_BY = [
+  { value: '', label: 'Not set' },
+  { value: 'beneficiary', label: 'Named beneficiary (POD/TOD)' },
+  { value: 'joint', label: 'Joint owner (survivorship)' },
+  { value: 'trust', label: 'Trust' },
+  { value: 'will', label: 'Will / probate' },
+  { value: 'unsure', label: 'Not sure' }
+];
+function passesByLabel(v) { if (!v) return ''; const o = PASSES_BY.find(x => x.value === v); return o ? o.label : String(v); }
 // Unified APY for the single "APY" account column. Uses the account's own rate
 // (a CD's cdApy, or a.apy for everything else) with its "as of" date; falls back
 // to the latest recorded rate from Credit & Rates when no rate is set on the
@@ -1518,6 +1533,9 @@ function buildAcctCol(store, key) {
         if (BENEFICIARY_TYPES.includes(a.type) && !beneficiaryList(a).length) flags.appendChild(badge('No beneficiary', 'amber'));
         td.appendChild(flags); return td; } };
     case 'beneficiaries': return { label: 'Beneficiaries', key: 'beneficiaries', value: a => beneficiaryText(a), cell: a => { const td = el('td'); const t = beneficiaryText(a); if (t) td.appendChild(valueBadge('accounts', 'beneficiaries', t)); else td.textContent = '—'; return td; } };
+    case 'contingentBeneficiaries': return { label: 'Contingent', key: 'contingentBeneficiaries', value: a => contingentText(a), cell: a => el('td', null, contingentText(a) || '—') };
+    case 'passesBy': return { label: 'How it passes', key: 'passesBy', value: a => passesByLabel(a.passesBy), cell: a => el('td', null, passesByLabel(a.passesBy) || '—') };
+    case 'heldInTrust': return { label: 'In trust', key: 'heldInTrust', value: a => a.heldInTrust ? 'Yes' : '', cell: a => el('td', null, a.heldInTrust ? 'Yes' : '—') };
     case 'apy': return { label: 'APY', key: 'apy', num: true,
         value: a => { const x = accountApy(store, a); return x ? x.pct : -1; },
         cell: a => {
@@ -1686,6 +1704,9 @@ function cdQuarterModal(qk, rows) {
     if (mo && a.cdApy !== '' && a.cdApy != null && a.cdPrincipal !== '' && a.cdPrincipal != null)
       line('Est. interest this term', money(Number(a.cdPrincipal) * (Number(a.cdApy) / 100) * (mo / 12)) + ' (estimate)');
     line('Beneficiaries', beneficiaryText(a));
+    line('Contingent beneficiaries', contingentText(a));
+    line('How it passes', passesByLabel(a.passesBy));
+    if (a.heldInTrust) line('Held in a trust', 'Yes');
     if ((a.cdRenewals || []).length) line('Past terms', a.cdRenewals.length + ' renewal' + (a.cdRenewals.length === 1 ? '' : 's'));
     if ((a.cdFundedBy || []).length) line('Consolidated in', a.cdFundedBy.reduce((n2, f) => n2 + (f.sources || []).length, 0) + ' source CD(s)');
     line('Notes', firstLine(a.notes || ''));
@@ -2081,7 +2102,8 @@ function renderAccounts(view) {
   const cdMode = accountsCdTimeline && !onClosed && openAccts.some(a => a.type === 'CD');
   const secFilter = accountsFilter && accountsFilter.key !== 'type' ? accountsFilter : null;
   const effFilter = cdMode ? secFilter : accountsFilter;
-  const valOfKey = (a, key) => key === 'owner' ? store.personName(a.personId) : key === 'beneficiaries' ? beneficiaryText(a) : (a[key] || '');
+  const valOfKey = (a, key) => key === 'owner' ? store.personName(a.personId) : key === 'beneficiaries' ? beneficiaryText(a)
+    : key === 'contingentBeneficiaries' ? contingentText(a) : key === 'passesBy' ? passesByLabel(a.passesBy) : key === 'heldInTrust' ? (a.heldInTrust ? 'Yes' : '') : (a[key] || '');
   let baseAccts = onClosed ? closedAccts : openAccts;
   if (cdMode) baseAccts = baseAccts.filter(a => a.type === 'CD');
   const dataCols = onClosed
@@ -2276,14 +2298,19 @@ function cdPrincipalGrowthCard(store, accts) {
   }] });
   return card;
 }
-function beneficiaryEditor(existing) {
+// opts.contingent: the second (contingent) list in the same modal. It reuses
+// the first editor's datalist, so the id stays unique.
+function beneficiaryEditor(existing, opts) {
   const store = window.cloverStore;
+  const cont = !!(opts && opts.contingent);
   const wrap = el('div', 'benef-editor');
   // Names come from the Settings-managed list (a dropdown), but you can still
   // type a one-off — the datalist suggests without restricting.
-  const dl = el('datalist'); dl.id = 'benef-name-list';
-  (store.state.catalog.beneficiaries || []).slice().sort((a, b) => a.name.localeCompare(b.name)).forEach(x => { const o = el('option'); o.value = x.name; dl.appendChild(o); });
-  wrap.appendChild(dl);
+  if (!cont) {
+    const dl = el('datalist'); dl.id = 'benef-name-list';
+    (store.state.catalog.beneficiaries || []).slice().sort((a, b) => a.name.localeCompare(b.name)).forEach(x => { const o = el('option'); o.value = x.name; dl.appendChild(o); });
+    wrap.appendChild(dl);
+  }
   const head = el('div', 'benef-row benef-head');
   head.appendChild(el('span', 'muted', 'Name')); head.appendChild(el('span', 'muted', '%')); head.appendChild(el('span'));
   const rowsBox = el('div');
@@ -2299,13 +2326,13 @@ function beneficiaryEditor(existing) {
     const nm = input(name || '', { placeholder: 'pick or type a name', list: 'benef-name-list' });
     const pc = input(pct != null && pct !== '' ? pct : '', { type: 'number', placeholder: '%' }); pc.min = 0; pc.max = 100; pc.step = '0.01'; pc.className = 'benef-pct';
     pc.addEventListener('input', recalc);
-    const rm = el('button', 'icon-btn danger', '✕'); rm.title = 'Remove this beneficiary'; rm.addEventListener('click', ev => { ev.preventDefault(); row.remove(); recalc(); });
+    const rm = el('button', 'icon-btn danger', '✕'); rm.title = cont ? 'Remove this contingent beneficiary' : 'Remove this beneficiary'; rm.addEventListener('click', ev => { ev.preventDefault(); row.remove(); recalc(); });
     row.appendChild(nm); row.appendChild(pc); row.appendChild(rm);
     row.__get = () => ({ name: nm.value.trim(), pct: pc.value === '' ? '' : (parseFloat(pc.value) || 0) });
     rowsBox.appendChild(row);
   };
   (existing && existing.length ? existing : [{ name: '', pct: '' }]).forEach(b => addRow(b.name, b.pct));
-  const add = el('button', 'btn-ghost', '＋ Add beneficiary'); add.addEventListener('click', ev => { ev.preventDefault(); addRow('', ''); recalc(); });
+  const add = el('button', 'btn-ghost', cont ? '＋ Add contingent beneficiary' : '＋ Add beneficiary'); add.addEventListener('click', ev => { ev.preventDefault(); addRow('', ''); recalc(); });
   wrap.appendChild(head); wrap.appendChild(rowsBox); wrap.appendChild(total); wrap.appendChild(add);
   wrap.__value = () => [...rowsBox.querySelectorAll('.benef-row')].map(r => r.__get()).filter(b => b.name || (b.pct !== '' && b.pct != null));
   recalc();
@@ -2341,6 +2368,9 @@ function accountModal(existing) {
   const cRewards = checkbox('Rewards card', a.rewardsCard, 'This card earns cash back, points, or rewards.');
   const fNotes = document.createElement('textarea'); fNotes.value = a.notes || ''; fNotes.rows = 2; fNotes.placeholder = 'Optional';
   const fBenef = beneficiaryEditor(beneficiaryList(a));
+  const fContingent = beneficiaryEditor(beneficiaryList(a, 'contingentBeneficiaries'), { contingent: true });
+  const fPassesBy = select(PASSES_BY, a.passesBy || '');
+  const cTrust = checkbox('Held in a trust', !!a.heldInTrust, 'Tick this if the account is titled in the name of a trust, not in a person’s name. Your statements will show the trust’s name if so.');
 
   const termMo0 = store.parseTermMonths(a.cdTerm);
   const fTerm = input(termMo0 != null ? String(termMo0) : (a.cdTerm || ''), { placeholder: 'e.g. 12' });
@@ -2476,7 +2506,11 @@ function accountModal(existing) {
     ccWrap.style.display = fType.value === 'Credit Card' ? '' : 'none';
     apyWrap.style.display = (fType.value === 'CD' || fType.value === 'Credit Card') ? 'none' : '';
     balWrap.style.display = fType.value === 'CD' ? 'none' : '';
+    // Same amber glow as the import-flow selects: only nags on account types
+    // that normally pass by beneficiary designation.
+    fPassesBy.classList.toggle('attn-empty', !fPassesBy.value && (BENEFICIARY_TYPES.includes(fType.value) || fType.value === 'Checking'));
   };
+  fPassesBy.addEventListener('change', syncTypeFields);
   fType.addEventListener('change', syncTypeFields);
 
   body.appendChild(field('Name', fName, 'A label for this account that makes sense to you — e.g. "Everyday Checking" or "Roth IRA".'));
@@ -2485,6 +2519,10 @@ function accountModal(existing) {
   body.appendChild(field('Last 4', fLast4, 'The last four digits of the account or card number, to tell similar accounts apart.'));
   body.appendChild(field('Owner', fOwner, 'Who this account belongs to — you, joint, or another person you track.'));
   body.appendChild(field('Beneficiaries', fBenef, 'Who inherits this account (POD/TOD, retirement, life insurance, etc.). Listing them helps you spot accounts where beneficiaries aren’t set up. Private to you.'));
+  body.appendChild(field('Contingent beneficiaries', fContingent, 'Who inherits if every primary beneficiary above has died. These percentages add up to 100 on their own, separate from the list above.'));
+  body.appendChild(field('How it passes', fPassesBy, 'What happens to this account when the owner dies: it goes to the named beneficiaries, to a joint owner, to a trust, or through the will (probate). Pick Not sure if you need to check with the bank.'));
+  const trustRow = el('div', 'check-row'); trustRow.appendChild(cTrust);
+  body.appendChild(trustRow);
   const prevField = field('Continues account (rollover)', fPrev);
   prevField.appendChild(el('span', 'field-hint', 'If this replaced an older account — e.g. a CD that matured and got a new number — link it here to keep the history together.'));
   body.appendChild(prevField);
@@ -2555,6 +2593,13 @@ function accountModal(existing) {
         statementStartDay: fCcOpen.__value(), statementCloseDay: fCcClose.__value(), dueDay: fCcDue.__value(),
         previousAccountId: prevId
       });
+      // Estate fields: an account that never had them and still has nothing set
+      // stays without the keys, so old records save (and log history) as before.
+      const setEstate = (k, v, empty) => { if (!empty || k in acc) acc[k] = v; };
+      const contList = fContingent.__value();
+      setEstate('contingentBeneficiaries', contList, !contList.length);
+      setEstate('passesBy', fPassesBy.value, !fPassesBy.value);
+      setEstate('heldInTrust', cTrust.__input.checked, !cTrust.__input.checked);
       // Fill whichever CD blank the other two values determine, right at save
       // (the load-time migration would catch it next session anyway) — flagged
       // as calculated so the ≈ marker shows.
@@ -4647,6 +4692,7 @@ const HELP_SECTIONS = [
       'Use the \u29d7 CD timeline tab (next to Open/Closed — or click the CD type badge in the table) to open the CD maturity timeline: every term and renewal drawn to its real dates, consolidation arrows, a Today line, a maturing-by-quarter ladder, estimated interest (per year and year-to-date) in the summary cards — estimates only, never added to the Income page — and a “CD principal over time” chart that steps up whenever you enter or update a principal. Each row on the timeline carries a colored owner pill (their first name) next to the institution — click it to show only that owner’s CDs, click again to clear. The same colors are used by the owner badges in the table, and clicking an institution, owner, or beneficiary label there narrows the timeline and its charts too. Drag to pan, scroll to zoom at the cursor, double-click to reset.',
       'Every account picker on a form lets you type to narrow it down: the last 4 digits, part of the name, the bank, or the type. Arrow keys move through what is left and Enter picks it.',
       'List beneficiaries so you can spot accounts that don’t have them set.',
+      'Each account can also list contingent beneficiaries (who inherits if the primary ones have died), say how it passes on death (named beneficiary, joint owner, trust, or will), and note whether it is held in a trust. These are the details an executor needs, and the How it passes box glows amber on savings, checking, CD, brokerage, and retirement accounts until you fill it in.',
       'Editing an account lets you Close it — with a warning of what’s tied to it (auto-pay and other bills) — and the date is tracked. Closed accounts move to the Closed tab and can be reopened.'
     ] },
   { id: 'credit', ico: '％', title: 'Credit & Rates', what: 'Credit-score history and savings-rate history.',
@@ -8912,7 +8958,10 @@ function renderImport(view) {
   exp('Accounts', 'clover-accounts.csv', store.state.accounts, [
     { label: 'Name', get: r => r.name }, { label: 'Institution', get: r => r.institution }, { label: 'Type', get: r => r.type },
     { label: 'Last 4', get: r => r.last4 }, { label: 'Owner', get: r => store.personName(r.personId) }, { label: 'Active', get: r => r.active === false ? 'no' : 'yes' },
-    { label: 'Beneficiaries', get: r => beneficiaryText(r) }
+    { label: 'Beneficiaries', get: r => beneficiaryText(r) },
+    { label: 'Contingent beneficiaries', get: r => contingentText(r) },
+    { label: 'How it passes', get: r => passesByLabel(r.passesBy) },
+    { label: 'Held in a trust', get: r => r.heldInTrust ? 'yes' : 'no' }
   ]);
   csv.appendChild(grid);
   view.appendChild(csv);
