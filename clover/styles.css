@@ -614,6 +614,9 @@ select.attn-empty, .inline-field select.attn-empty,
 /* Account picker: a text box that filters a grouped list as you type (see
    accountSelect). Sized and bordered like the native selects beside it. */
 .acct-combo { position: relative; width: 100%; min-width: 0; }
+/* Filtering toggles the hidden attribute; rows set display:flex, which would
+   otherwise beat the browser's own [hidden] rule and leave them showing. */
+.acct-combo [hidden] { display: none !important; }
 .acct-combo-input {
   display: block; width: 100%; min-width: 0; height: 36px; padding: 0 30px 0 10px;
   font-size: 14px; font-family: inherit; color: var(--text);

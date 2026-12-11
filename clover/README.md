@@ -45,6 +45,15 @@ computed client-side; nothing derived is stored.
 
 ## Changelog
 
+### v1.0.175: The account list really narrows now
+
+Typing in an account picker now hides the accounts that do not match. Before,
+only whole account types dropped out, so typing the last 4 digits could still
+leave a handful of other accounts on screen.
+
+If an account's name already includes its last 4 digits, they are no longer
+shown a second time after the name. You can still search by them.
+
 ### v1.0.174: Type to find an account
 
 Account pickers now let you type to narrow the list. If you know the last 4

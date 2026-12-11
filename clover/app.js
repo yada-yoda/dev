@@ -5,7 +5,7 @@
 // sections render navigable placeholders until their phase.
 // ============================================================
 
-const VERSION = '1.0.174';
+const VERSION = '1.0.175';
 
 // Owner allowlist (client-side convenience gate). The REAL security
 // boundary is firestore.rules — this only improves UX by showing a
@@ -2678,10 +2678,15 @@ function accountSelect(s, value, noneLabel) {
     .forEach(a => { const t = a.type || 'Other'; if (!groups.has(t)) groups.set(t, []); groups.get(t).push(a); });
   const typeOrder = (window.cloverStore.ACCOUNT_TYPES || []).filter(t => groups.has(t))
     .concat([...groups.keys()].filter(t => !(window.cloverStore.ACCOUNT_TYPES || []).includes(t)));
-  typeOrder.forEach(t => groups.get(t).forEach(a => opts.push({
-    value: a.id, label: (a.name || '') + (a.last4 ? ' ••' + a.last4 : ''), name: a.name || '', last4: a.last4 || '', group: t,
-    hay: [a.name, a.last4, a.institution, t].filter(Boolean).join(' ').toLowerCase()
-  })));
+  // Names like "Synchrony CD (x9648)" already carry the last 4, so the "••9648"
+  // suffix is only shown when the name lacks it. Search uses last 4 either way.
+  typeOrder.forEach(t => groups.get(t).forEach(a => {
+    const l4 = a.last4 && !(a.name || '').includes(a.last4) ? a.last4 : '';
+    opts.push({
+      value: a.id, label: (a.name || '') + (l4 ? ' ••' + l4 : ''), name: a.name || '', last4: l4, group: t,
+      hay: [a.name, a.last4, a.institution, t].filter(Boolean).join(' ').toLowerCase()
+    });
+  }));
 
   const wrap = el('div', 'acct-combo');
   const input = el('input', 'acct-combo-input');
