@@ -199,9 +199,13 @@ function migrateAccountApyDates(accounts) {
 // Records carry when they were first logged and when they were last touched, so
 // a list can show "added 3:42 PM" / "last edited …" — the entry's own date is
 // the day the money moved, which is often not the day it was typed in.
-function stampSaved(entry) {
+// createdAt is set only for a genuinely new entry (no id yet, or the caller says
+// so via isNew). An existing entry that never had one stays without, so editing
+// old imported records can't make them look like they were added today.
+function stampSaved(entry, isNew) {
   const now = new Date().toISOString();
-  if (!entry.createdAt) entry.createdAt = now;
+  const fresh = isNew === undefined ? !entry.id : !!isNew;
+  if (!entry.createdAt && fresh) entry.createdAt = now;
   entry.updatedAt = now;
   return entry;
 }
@@ -646,7 +650,7 @@ window.cloverStore = {
           receivedVia: base.receivedVia || p.method || st.method || '',
           srcSettlement: st.id, srcPayment: p.id
         });
-        stampSaved(base);
+        stampSaved(base, isNew);
         if (isNew) d.income.push(base);
         changed = true;
       });

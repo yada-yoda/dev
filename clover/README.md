@@ -53,7 +53,8 @@ optional column, Date added. It is off by default, so the list looks the same
 until you turn it on under Columns. Hover a date to see the exact time.
 Older entries that came in through an import show the time of that import
 instead, and say so in the hover. Entries with neither show a dash. You can
-sort by it, and the dashes always sort last.
+sort by it, and the dashes always sort last. Editing an old entry no longer
+gives it a made-up added date, and imported entries always show the import time.
 
 ### v1.0.176: Roth accounts set Taxable to No, and M1 dates are right
 

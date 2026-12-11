@@ -3134,15 +3134,17 @@ function buildIncomeListCol(store, key) {
         return td; } };
     case 'notes': return { label: 'Notes', key: 'notes', value: r => r.notes || '', cell: r => { const td = el('td', 'muted'); td.textContent = r.notes || '—'; return td; } };
     case 'added': {
-      // The entry's own createdAt, else the importedAt of the import batch it
-      // came in with (older bulk imports carry only a batchId). Paychecks use
-      // their own createdAt only.
+      // An entry that came in with an import batch (batchId + batch record found)
+      // was added when that import ran, so the batch's importedAt wins: older
+      // imports were re-stamped with createdAt by later bulk edits, which would
+      // wrongly read as "added today". Otherwise the entry's own createdAt.
+      // Paychecks use their own createdAt only.
       const batchAt = {};
       ((store.yearData(activeYear) || {}).importBatches || []).forEach(b => { if (b && b.id && b.importedAt) batchAt[b.id] = b.importedAt; });
       const stamp = r => {
         const raw = r.raw || {};
-        if (raw.createdAt) return { iso: raw.createdAt, imp: false };
         if (r.kind !== 'paycheck' && raw.batchId && batchAt[raw.batchId]) return { iso: batchAt[raw.batchId], imp: true };
+        if (raw.createdAt) return { iso: raw.createdAt, imp: false };
         return null;
       };
       const ms = r => { const s = stamp(r); const t = s ? new Date(s.iso).getTime() : NaN; return isNaN(t) ? null : t; };
