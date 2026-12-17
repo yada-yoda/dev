@@ -45,6 +45,22 @@ computed client-side; nothing derived is stored.
 
 ## Changelog
 
+### v1.0.182: The matured-CD email no longer waits for you to open Clover
+
+The email that tells you a CD has matured could only go out if you had opened
+Clover after the maturity date, because the mail service only learned about a
+CD once it was already past due. If you stayed away for two weeks, you heard
+nothing for two weeks, which is exactly when a bank's grace period runs out.
+Clover now tells the mail service about every open CD and its maturity date
+ahead of time, so the email goes out the day after a CD matures whether or not
+Clover has been opened.
+
+The email itself was redesigned at the same time. It is easier to read, and
+each CD now shows how many days ago it matured, its rate, its term and its
+principal, with a total when there is more than one. To make that possible
+Clover also sends each CD's rate and term. Nothing else about your accounts
+is sent, and the email switch is still under Settings, Notifications.
+
 ### v1.0.181: The Estate runbook prints cleanly
 
 The runbook was tested as a printed PDF for the first time, and three things

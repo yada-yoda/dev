@@ -5,7 +5,7 @@
 // sections render navigable placeholders until their phase.
 // ============================================================
 
-const VERSION = '1.0.181';
+const VERSION = '1.0.182';
 
 // Owner allowlist (client-side convenience gate). The REAL security
 // boundary is firestore.rules — this only improves UX by showing a
@@ -261,6 +261,17 @@ function maturedCds(store) {
     .filter(a => a.type === 'CD' && !a.closed && !a.consolidatedIntoId && a.cdMaturity && daysUntil(a.cdMaturity) < 0)
     .sort((x, y) => (x.cdMaturity || '').localeCompare(y.cdMaturity || ''));
 }
+// Open CDs that have a maturity date, matured or not. This is what the email
+// Worker is told about; maturedCds() above stays the list for the bell.
+// A date the Worker cannot read (not YYYY-MM-DD) is only sent once the CD has
+// matured: the Worker treats an item without a readable date as already due,
+// so sending it early would email too soon.
+function openCdsWithMaturity(store) {
+  return store.state.accounts
+    .filter(a => a.type === 'CD' && !a.closed && !a.consolidatedIntoId && a.cdMaturity
+      && (/^\d{4}-\d{2}-\d{2}$/.test(a.cdMaturity) || daysUntil(a.cdMaturity) < 0))
+    .sort((x, y) => (x.cdMaturity || '').localeCompare(y.cdMaturity || ''));
+}
 // Top-right bell: count + dropdown of CDs needing attention. Recomputed on every
 // render (renderView runs on data change + navigation).
 function renderNotifications() {
@@ -299,9 +310,9 @@ function renderNotifications() {
 // clover-worker: emails a reminder about CDs that have already matured and are
 // waiting on you (complements the Google-Calendar 7-days-ahead reminder). The
 // browser is the only reader of Firestore; it pushes just this minimal payload,
-// keyed by uid and Firebase-ID-token authenticated. Opt-in via Settings →
-// Calendar. Guarded by a signature so a POST only fires when the matured set or
-// the toggle actually changes; silently no-ops if the Worker isn't reachable.
+// keyed by uid and Firebase-ID-token authenticated. On by default; the switch is
+// under Settings → Notifications. Guarded by a signature so a POST only fires
+// when the CD list, a CD's details or the toggle actually changes; silently no-ops if the Worker isn't reachable.
 const CLOVER_WORKER = 'https://clover-worker.sevendwarfs.workers.dev';
 let _cdSyncSig = null;
 async function syncCdReminders(force) {
@@ -312,13 +323,25 @@ async function syncCdReminders(force) {
   const g = store.state.settings.gcal || {};
   const enabled = g.cdMaturedEmail !== false;   // default on; needs clover-worker deployed
   const email = user.email || '';
-  const items = (enabled ? maturedCds(store) : []).map(a => ({
-    key: a.id + '|' + (a.cdMaturity || ''),
-    name: a.name + (a.last4 ? ' ••' + a.last4 : ''),
-    maturity: a.cdMaturity ? fmtDate(a.cdMaturity) : '',
-    principal: (a.cdPrincipal != null && a.cdPrincipal !== '') ? money(Number(a.cdPrincipal)) : ''
-  }));
-  const sig = (enabled ? '1' : '0') + '|' + email + '|' + items.map(i => i.key).join(',');
+  // Every open CD goes up with its maturity date, not only the ones already
+  // past it, so the Worker can email the day after maturity even if Clover has
+  // not been opened since. The Worker decides by date; it also shows the rate
+  // and term in the email.
+  const items = (enabled ? openCdsWithMaturity(store) : []).map(a => {
+    const mo = a.cdTerm ? store.parseTermMonths(a.cdTerm) : null;
+    return {
+      key: a.id + '|' + a.cdMaturity,
+      name: a.name + (a.last4 ? ' ••' + a.last4 : ''),
+      maturity: fmtDate(a.cdMaturity),
+      maturityISO: /^\d{4}-\d{2}-\d{2}$/.test(a.cdMaturity) ? a.cdMaturity : '',
+      principal: (a.cdPrincipal != null && a.cdPrincipal !== '') ? money(Number(a.cdPrincipal)) : '',
+      apy: (a.cdApy != null && a.cdApy !== '' && isFinite(Number(a.cdApy))) ? Number(a.cdApy).toFixed(2) + '%' : '',
+      term: mo ? mo + (mo === 1 ? ' month' : ' months') : ''
+    };
+  });
+  // The whole payload is the signature: a changed rate, amount or name must
+  // reach the Worker too, not only a changed set of CDs.
+  const sig = (enabled ? '1' : '0') + '|' + email + '|' + JSON.stringify(items);
   if (!force && sig === _cdSyncSig) return;
   _cdSyncSig = sig;
   try {
