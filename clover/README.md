@@ -45,6 +45,14 @@ computed client-side; nothing derived is stored.
 
 ## Changelog
 
+### v1.0.184: Gift card rewards say which card
+
+Redeeming points for a gift card did not record which card you got.
+Now, when a reward's type is Gift card, a Gift card box appears. It
+suggests cards you have used before (this program's first), then a few
+common ones, and you can type a new name. The Income list shows it under
+the source, like "Gift card - Amazon". Older entries are unchanged.
+
 ### v1.0.183: A link can open one account directly
 
 The matured-CD email now has an Open button on each CD, and it needed

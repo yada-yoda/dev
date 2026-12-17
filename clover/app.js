@@ -5,7 +5,7 @@
 // sections render navigable placeholders until their phase.
 // ============================================================
 
-const VERSION = '1.0.183';
+const VERSION = '1.0.184';
 
 // Owner allowlist (client-side convenience gate). The REAL security
 // boundary is firestore.rules — this only improves UX by showing a
@@ -3296,7 +3296,7 @@ function incomeList(data) {
     if (e.fedWithheld) wh.push('Fed ' + money(e.fedWithheld) + whPct(e.fedWithheldPct));
     if (e.stateWithheld) wh.push('State ' + money(e.stateWithheld) + whPct(e.stateWithheldPct));
     const source = e.rewardSource || e.otherType || e.payer || e.symbol || store.subName('income', e.categoryId, e.subId) || e.distType || '';
-    const srcSub = e.rewardType || e.description || (e.symbol && e.action ? e.action : '')
+    const srcSub = (e.rewardType ? (e.rewardType === 'Gift card' && e.rewardCard ? e.rewardType + ' - ' + e.rewardCard : e.rewardType) : '') || e.description || (e.symbol && e.action ? e.action : '')
       || (e.payer && e.distType ? e.distType : '') || (wh.length ? wh.join(' · ') + ' withheld' : '');
     rows.push({
       kind: 'income', raw: e, date: e.date, catName: store.incomeGroupName(e.categoryId),
@@ -3538,10 +3538,39 @@ function incomeModal(existing) {
   rwTypeOtherWrap.style.display = rwTypeKnown ? 'none' : '';
   const rwTypeNode = el('div'); rwTypeNode.appendChild(fRwTypeSel); rwTypeNode.appendChild(rwTypeOtherWrap);
   const rwTypeVal = () => (fRwTypeSel.value === '__other' ? fRwTypeOther.value : fRwTypeSel.value).trim();
+  // Gift card brand: type-to-filter datalist. Past cards from every loaded
+  // year (newest first, this program's own first), then a short generic seed.
+  const rwCardList = el('datalist'); rwCardList.id = 'rw-card-list';
+  const fRwCard = input(e.rewardCard || '', { placeholder: 'e.g. Amazon', list: 'rw-card-list' });
+  const rebuildCardList = () => {
+    const prog = (fRwSel.value === '__other' ? fRwOther.value : fRwSel.value).trim().toLowerCase();
+    const past = [];
+    Object.keys(s.years || {}).forEach(yk => ((s.years[yk] && s.years[yk].income) || []).forEach(x => {
+      const nm = (x.rewardCard || '').trim();
+      if (nm && x !== existing) past.push({ nm, date: x.date || '', same: !!prog && (x.rewardSource || '').trim().toLowerCase() === prog });
+    }));
+    past.sort((a, b) => (b.same - a.same) || b.date.localeCompare(a.date));
+    const seen = new Set(), names = [];
+    past.concat(['Amazon', 'Target', 'Walmart', 'Starbucks', 'Apple', 'Google Play', 'Visa prepaid', 'Best Buy', 'Home Depot', 'Uber'].map(nm => ({ nm })))
+      .forEach(p => { const k = p.nm.toLowerCase(); if (!seen.has(k)) { seen.add(k); names.push(p.nm); } });
+    rwCardList.textContent = '';
+    names.forEach(v => { const o = el('option'); o.value = v; rwCardList.appendChild(o); });
+  };
+  rebuildCardList();
+  fRwSel.addEventListener('change', rebuildCardList);
+  fRwOther.addEventListener('input', rebuildCardList);
   const fOrderConf = input(e.orderConf || '', { placeholder: 'optional' });
   const rwWrap = el('div', 'div-fields');
+  rwWrap.appendChild(rwCardList);
   rwWrap.appendChild(field('Reward program', rwSrcNode, 'Which program or card the reward came from — the list is your Reward programs from Settings. Pick Other to type a one-off.'));
   rwWrap.appendChild(field('Reward type', rwTypeNode, 'What kind of reward it is. Pick Deposit for money paid into one of your accounts — a field appears to say which account it landed in.'));
+  const rwCardField = field('Gift card', fRwCard, 'Which gift card you redeemed for, such as Amazon. Pick a past one or type a new name.');
+  rwCardField.style.gridColumn = '1 / -1';
+  rwWrap.appendChild(rwCardField);
+  const syncRwCard = () => { rwCardField.style.display = rwTypeVal() === 'Gift card' ? '' : 'none'; };
+  syncRwCard();
+  fRwTypeSel.addEventListener('change', syncRwCard);
+  fRwTypeOther.addEventListener('input', syncRwCard);
   const orderConfField = field('Order confirmation #', fOrderConf, 'If the reward came with an order or confirmation number (gift-card redemptions often do), keep it here for reference.');
   orderConfField.style.gridColumn = '1 / -1';
   rwWrap.appendChild(orderConfField);
@@ -3795,7 +3824,7 @@ function incomeModal(existing) {
         reinvested: cReinv.__input.checked, paidOut: cPaid.__input.checked, notes: fNotes.value.trim(),
         symbol: fSym.value.trim(), action: fAction.value.trim(),
         qty: fQty.value === '' ? null : parseFloat(fQty.value), price: fPrice.value === '' ? null : parseFloat(fPrice.value),
-        rewardSource: (fRwSel.value === '__other' ? fRwOther.value : fRwSel.value).trim(), rewardType: rwTypeVal(), orderConf: fOrderConf.value.trim(),
+        rewardSource: (fRwSel.value === '__other' ? fRwOther.value : fRwSel.value).trim(), rewardType: rwTypeVal(), rewardCard: rwTypeVal() === 'Gift card' ? fRwCard.value.trim() : '', orderConf: fOrderConf.value.trim(),
         otherType: fOtType.value.trim(), description: fDesc.value.trim(),
         distType: fRetType.value.trim(), payer: fPayer.value.trim(), fromAccountId: resolveAccountId(fFromAcct.value) || '',
         fedWithheld: fFedWh.__dollars(), stateWithheld: fStateWh.__dollars(),
@@ -4692,6 +4721,7 @@ const HELP_SECTIONS = [
       'Click a Category pill in List view to narrow the table to just that category — click it again (or set the dropdown back to All categories) to clear. It drives the same Category filter as the dropdown, so the two always match.',
       'In List view, the Account box (or clicking an account pill in a row) shows only that account’s income, together with any Category filter. The header checkbox then selects just the rows on screen.',
       'In List view, each income row has a Duplicate button — a quick way to log something similar: it prefills a new entry from that row with the date set to today, so you just tweak what’s different. (Paychecks are duplicated from the Paychecks page.)',
+      'When a reward’s type is Gift card, a Gift card box asks which one (such as Amazon). It suggests the cards you have used before, then a few common ones, or you can type a new name.',
       'Picking certain categories reveals tailored fields (e.g. a dividend’s ticker, a reward’s program/type, an IRA distribution’s withholdings).',
       'An inherited IRA or estate payout goes under Retirement / IRA, where Source offers Inheritance and Distribution type offers Inherited IRA (Estate) — plus the payer, the account it came out of, and federal/state tax withheld, which Net is worked out from. Either withholding field takes a percentage instead of a dollar amount — switch the $ beside it to % — since that is how withholding is usually set up (10% is the common default on an IRA distribution). The line underneath shows the conversion both ways, so you can check it against the 1099-R without reaching for a calculator.',
       'Retirement distributions ask which figure you have, because the usual one is the net — the money that actually landed, already short the withholding. Pick Net and type that, and the gross is worked out backwards from the withholding rate: $700.17 after 10% federal means a $777.97 distribution. Pick Gross instead when you are reading a 1099-R. Whichever you choose, the other is filled in for you and the two always tie out to the cent. In the annual grid, retirement entries without a Source are grouped by their Distribution type rather than lumped together.',
