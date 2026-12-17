@@ -5,7 +5,7 @@
 // sections render navigable placeholders until their phase.
 // ============================================================
 
-const VERSION = '1.0.182';
+const VERSION = '1.0.183';
 
 // Owner allowlist (client-side convenience gate). The REAL security
 // boundary is firestore.rules — this only improves UX by showing a
@@ -59,6 +59,7 @@ let accountsSort = { key: 'name', dir: 'asc' };
 let accountsFilter = null;   // { key, value } from clicking a value badge
 let deferredInstall = null;      // the browser's install prompt, saved for the Settings button
 let installedApp = false;        // set when the app is actually installed
+let pendingAcctId = null;          // account a link asked to open (see routeTo)
 let accountsCdTimeline = false;   // CD maturity timeline shown (separate from the value filter)
 let accountsTab = 'open';    // Accounts page: 'open' | 'closed'
 let subsSort = { key: 'monthly', dir: 'desc' };
@@ -218,7 +219,16 @@ window.addEventListener('hashchange', () => {
 });
 
 function routeTo(id) {
-  const route = ROUTES.find(r => r.id === id) || ROUTES.find(r => r.id === DEFAULT_ROUTE);
+  // A link can name one account to open, e.g. "cdladder?acct=<id>" (the Open
+  // button on each CD in the matured-CD email). The account opens once the
+  // view has drawn; see openPendingAccount.
+  const q = String(id).indexOf('?');
+  if (q >= 0) {
+    const m = /(?:^|&)acct=([\w-]{1,80})(?:&|$)/.exec(id.slice(q + 1));
+    pendingAcctId = m ? m[1] : null;
+    id = id.slice(0, q);
+  }
+  const route =ROUTES.find(r => r.id === id) || ROUTES.find(r => r.id === DEFAULT_ROUTE);
   currentRoute = route;
   // "CD Ladder" and "Accounts" share one view; the CD-timeline mode follows the
   // route so the nav highlight and title stay honest.
@@ -368,6 +378,7 @@ function renderView(route) {
   if (feature && state === 'owner') {
     if (!window.cloverStore.isLoaded()) { view.appendChild(loadingPanel()); return; }
     feature(view);
+    openPendingAccount();
     return;
   }
 
@@ -380,6 +391,20 @@ function renderView(route) {
         and Google sign-in are live now.</p>
      <span class="phase-tag">Arrives in Phase ${route.phase}</span>`;
   view.appendChild(p);
+}
+
+// Opens the account a link asked for (routeTo stores it). Runs after the view
+// has drawn with data loaded, so a link followed while signed out still works
+// once sign-in and loading finish.
+function openPendingAccount() {
+  if (!pendingAcctId) return;
+  const id = pendingAcctId;
+  pendingAcctId = null;
+  // Drop "?acct=..." from the address so a reload does not reopen the dialog.
+  try { history.replaceState(null, '', '#' + currentRoute.id); } catch (e) { /* address stays as is */ }
+  const a = window.cloverStore.account(id);
+  if (!a) { toast('That account is no longer in Clover', 'warn'); return; }
+  setTimeout(() => accountModal(a), 0);
 }
 
 function loadingPanel() {

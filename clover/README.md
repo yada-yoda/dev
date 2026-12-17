@@ -45,6 +45,16 @@ computed client-side; nothing derived is stored.
 
 ## Changelog
 
+### v1.0.183: A link can open one account directly
+
+The matured-CD email now has an Open button on each CD, and it needed
+somewhere to land. Until now a link could only open a page, such as the CD
+Ladder, and you then had to find the account yourself. Clover can now follow
+a link straight to one account: it opens the CD Ladder with that account's
+dialog already showing, where you can renew it, edit it or read its history.
+If you are signed out, the account opens once you have signed in. If the
+account has since been removed, Clover says so instead of opening nothing.
+
 ### v1.0.182: The matured-CD email no longer waits for you to open Clover
 
 The email that tells you a CD has matured could only go out if you had opened
