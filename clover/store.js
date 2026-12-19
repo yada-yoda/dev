@@ -583,6 +583,10 @@ window.cloverStore = {
     else { item.id = mkId('rec'); state.recurring.push(item); }
     scheduleSave(); notify(); return item;
   },
+  // Persists changes the app made to bills in place on its own (a scheduled
+  // price reaching its start date), without an edit-history entry, since the
+  // owner did not make an edit.
+  saveRecurringInPlace() { scheduleSave(); notify(); },
   removeRecurring(id) { state.recurring = state.recurring.filter(x => x.id !== id); scheduleSave(); notify(); },
   // Budget-placeholder reconciliation: mark a given 'YYYY-MM' as "didn't happen"
   // (skip) or clear that mark. A logged actual (recurringId link) covers the

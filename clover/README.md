@@ -45,6 +45,24 @@ computed client-side; nothing derived is stored.
 
 ## Changelog
 
+### v1.0.185: A price change can start on a set date
+
+A bill had one price, and Clover used it for every month of the year. So when
+a price rise that starts in January was entered in December, the whole current
+year was redrawn at the new price. Unticking "Applies to 2026" did not help:
+that box means the bill is not charged at all this year, so it took the bill
+out of 2026 entirely.
+
+Now a price change has a start date. Change a bill's Amount and a "New price
+starts" date appears. Pick a future date and the old price stays until then;
+Clover switches to the new one by itself on that day, and the expense grid
+shows each month at the price it really had. Pick a past date to record when a
+change actually happened. A bill with a change coming shows it under its amount,
+and the dialog can cancel it before it starts. The dialog also lists every
+dated price, so a wrong date or amount can be fixed or removed. The checkbox is
+now called "Billed in 2026", and its hint says plainly that it is not for price
+changes. Bills you already have need no changes.
+
 ### v1.0.184: Gift card rewards say which card
 
 Redeeming points for a gift card did not record which card you got.
@@ -2573,8 +2591,10 @@ lines together is the point of the feature.
 
 **Already in place**
 
-- Every bill keeps a `priceHistory` of `{date, amount}`, appended automatically
-  whenever its amount changes, with a seeded baseline for bills that predate it.
+- Every bill keeps a `priceHistory` of `{date, amount}`, each point being the
+  price from that date on. A point is added whenever the amount changes (dated
+  by the owner since v1.0.185; future points carry `sched: true` until their
+  day), with a seeded baseline for bills that predate it.
 - Bills & Subscriptions already charts **one** bill's price history, with a trend
   summary (number of increases, when it last rose, change since the first point).
 - Reports is a panel system, so a new view drops in beside the existing ones.
@@ -2585,11 +2605,12 @@ lines together is the point of the feature.
 
 **What this needs**
 
-1. **Editable price history, first.** Today a price point can only be created by
-   changing the amount, and it is stamped with today's date. There is no way to
-   say "it was $7.99 in 2023". Until past prices can be entered, every chart
-   starts the day the bill was added, so the Netflix example cannot be drawn.
-   This is the blocker, and it is worth doing on its own even without the report.
+1. **Editable price history, first.** Since v1.0.185 a price change carries a
+   start date (past or future), and the bill dialog lists every dated price with
+   its date and amount editable. What is still missing is a way to add an
+   older price that was never entered, such as "it was $7.99 in 2023". Until
+   that exists, most charts start the day the bill was added, so the Netflix
+   example cannot be drawn yet.
 2. **A comparison view**, rather than one bill at a time: every service on one
    chart, indexed to its own starting price so a $9 service and a $200 one are
    comparable, with month and year views.

@@ -5,7 +5,7 @@
 // sections render navigable placeholders until their phase.
 // ============================================================
 
-const VERSION = '1.0.184';
+const VERSION = '1.0.185';
 
 // Owner allowlist (client-side convenience gate). The REAL security
 // boundary is firestore.rules — this only improves UX by showing a
@@ -369,6 +369,7 @@ function renderView(route) {
   view.innerHTML = '';
   renderNotifications();
   syncCdReminders();
+  applyDuePriceChanges();
   syncTopSearch(route);
   const state = ownerState();
   if (state === 'denied') { view.appendChild(deniedPanel()); return; }
@@ -3871,8 +3872,93 @@ function occPerYear(item) {
   const n = Math.max(1, Number(item.interval) || 1);
   return item.frequency === 'everyNMonths' ? 12 / n : 1 / n;
 }
-function monthlyEquiv(item) { return (Number(item.amount) || 0) * occPerYear(item) / 12; }
-function annualCost(item) { return (Number(item.amount) || 0) * occPerYear(item); }
+// Dated prices. A priceHistory point {date, amount} means "this price applies
+// from this date". A point dated after today is a change entered ahead of time
+// and carries sched: true until its day arrives (rollDuePriceChanges then makes
+// it the bill's amount). bill.amount is always the price in effect today.
+function pricePoints(bill) {
+  return (Array.isArray(bill && bill.priceHistory) ? bill.priceHistory : [])
+    .filter(p => p && /^\d{4}-\d{2}-\d{2}/.test(p.date || '') && p.amount != null && p.amount !== '' && !isNaN(Number(p.amount)))
+    .map(p => ({ date: String(p.date).slice(0, 10), amount: Number(p.amount), sched: !!p.sched }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+// The price in effect today. A scheduled point whose day has come counts even
+// before the roll-over has written it to bill.amount, as long as no ordinary
+// point is dated after it; otherwise bill.amount is authoritative.
+function billCurrentAmount(bill, today) {
+  today = today || todayISO();
+  const past = pricePoints(bill).filter(p => p.date <= today);
+  let lastPlain = '', due = null;
+  past.forEach(p => { if (p.sched) due = p; else lastPlain = p.date; });
+  if (due && due.date > lastPlain) return due.amount;
+  return Number(bill && bill.amount) || 0;
+}
+// The per-charge amount in effect on a given date.
+function billAmountOn(bill, iso) {
+  const pts = pricePoints(bill);
+  if (!pts.length) return Number(bill && bill.amount) || 0;
+  const today = todayISO();
+  const cur = billCurrentAmount(bill, today);
+  iso = String(iso || today).slice(0, 10);
+  if (iso >= today) {
+    const fut = pts.filter(p => p.date > today && p.date <= iso);
+    return fut.length ? fut[fut.length - 1].amount : cur;
+  }
+  const past = pts.filter(p => p.date <= today);
+  if (!past.length) return cur;
+  let idx = -1;
+  past.forEach((p, i) => { if (p.date <= iso) idx = i; });
+  if (idx < 0) return past[0].amount;
+  if (idx === past.length - 1) return cur;
+  return past[idx].amount;
+}
+// The earliest price change still to come, or null.
+function nextPriceChange(bill) {
+  const today = todayISO();
+  return pricePoints(bill).find(p => p.date > today) || null;
+}
+// The day a bill charges in a given month: its renewal day-of-month (default
+// the 1st), clamped to the month's length.
+function billChargeDate(bill, year, mi) {
+  const m = /^\d{4}-\d{2}-(\d{2})/.exec((bill && bill.renewalDate) || '');
+  const day = Math.min(m ? +m[1] : 1, new Date(year, mi + 1, 0).getDate());
+  return year + '-' + String(mi + 1).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+}
+function monthlyEquivOn(item, iso) { return billAmountOn(item, iso) * occPerYear(item) / 12; }
+// What a bill adds to month mi of a year in the projections: the monthly
+// equivalent at that month's price, or for a one-time bill its full amount at
+// the price on its due date (callers decide which month that lands in).
+function billMonthAmount(bill, year, mi) {
+  if (bill.frequency === 'once') return billAmountOn(bill, bill.renewalDate || billChargeDate(bill, year, mi));
+  return monthlyEquivOn(bill, billChargeDate(bill, year, mi));
+}
+// A year's cost at each month's price (sums to annualCost when nothing changes).
+function annualCostIn(bill, year) { let t = 0; for (let mi = 0; mi < 12; mi++) t += monthlyEquivOn(bill, billChargeDate(bill, year, mi)); return t; }
+function monthlyEquiv(item) { return billCurrentAmount(item) * occPerYear(item) / 12; }
+function annualCost(item) { return billCurrentAmount(item) * occPerYear(item); }
+// Turns every scheduled price whose day has arrived into the bill's amount and
+// clears its sched flag. Returns how many bills changed (0 means nothing to save).
+function rollDuePriceChanges(bills, today) {
+  today = today || todayISO();
+  let n = 0;
+  (bills || []).forEach(b => {
+    if (!b || !Array.isArray(b.priceHistory)) return;
+    const due = b.priceHistory.filter(p => p && p.sched && String(p.date || '').slice(0, 10) <= today);
+    if (!due.length) return;
+    const cur = billCurrentAmount(b, today);
+    b.priceHistory = b.priceHistory.map(p => (p && p.sched && String(p.date || '').slice(0, 10) <= today) ? { date: p.date, amount: p.amount } : p);
+    if (Number(b.amount) !== cur) b.amount = cur;
+    n++;
+  });
+  return n;
+}
+// Runs on every render, next to the computed renewal roll-forward, so a change
+// dated today takes effect the first time the app draws after midnight.
+function applyDuePriceChanges() {
+  const st = window.cloverStore;
+  if (!st || !st.isLoaded() || ownerState() !== 'owner') return;
+  if (rollDuePriceChanges(st.state.recurring)) st.saveRecurringInPlace();
+}
 function freqLabel(item) {
   if (item.frequency === 'once') return 'One-time';
   const f = FREQUENCIES.find(x => x.key === item.frequency);
@@ -3953,8 +4039,10 @@ function renewalDaysInMonth(sub, year, month) {
 
 // Amount-change trend from a bill's priceHistory: direction of the last change,
 // how many increases, and when it last rose. Flat if fewer than 2 recorded amounts.
+// Only prices that have started count: a scheduled rise has not happened yet.
 function priceTrend(sub) {
-  const h = (Array.isArray(sub.priceHistory) ? sub.priceHistory : []).filter(x => x && x.amount != null).slice().sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  const today = todayISO();
+  const h = (Array.isArray(sub.priceHistory) ? sub.priceHistory : []).filter(x => x && x.amount != null && String(x.date || '').slice(0, 10) <= today).slice().sort((a, b) => (a.date || '').localeCompare(b.date || ''));
   if (h.length < 2) return { dir: 'none', points: h.length, rises: 0, lastRise: null, from: null, to: h.length ? Number(h[0].amount) : null, first: h.length ? Number(h[0].amount) : null };
   const to = Number(h[h.length - 1].amount), from = Number(h[h.length - 2].amount);
   let rises = 0, lastRise = null;
@@ -3969,6 +4057,53 @@ function trendIcon(sub) {
   const s = el('span', 'trend flat', '–'); s.title = 'No change at the last update'; return s;
 }
 
+// Works out a bill's dated prices and its amount for a save from the edit
+// dialog. Pure, so it can be checked without a page. rows are the Price
+// history rows ({date, amount, removed}); start is the "New price starts"
+// date; touched says whether any row was edited. Returns {hist, amount}, or
+// {error} when the save would not do what the dates say.
+function nextPriceState(o) {
+  const r = o.bill, today = o.today, cents = n => Math.round(Number(n) * 100);
+  const amount = cents(o.amount) / 100, curAmt = Number(o.curAmt) || 0;
+  const byDate = new Map();
+  (o.rows || []).filter(h => !h.removed && /^\d{4}-\d{2}-\d{2}$/.test(h.date || '') && h.amount != null && h.amount !== '' && !isNaN(Number(h.amount)))
+    .forEach(h => byDate.set(h.date, cents(h.amount) / 100));          // one price per date; the later row wins
+  const put = (date, amt) => byDate.set(date, amt);
+  const moved = cents(amount) !== cents(curAmt);
+  // Seed a baseline for a pre-existing bill (no history yet) so its first change
+  // shows as a trend, dated to its renewal anchor when that is in the past.
+  if (moved && !pricePoints(r).length && r.amount != null && r.amount !== '' && !isNaN(Number(r.amount))) {
+    const anch = String(r.renewalDate || '').slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(anch) && anch < today) put(anch, Number(r.amount));
+  }
+  if (moved) {
+    const start = o.start;
+    if (start <= today) {
+      // A price that started later than this one would still be the current
+      // price, and the amount just typed would be ignored without a word.
+      const later = Array.from(byDate.keys()).filter(d => d > start && d <= today).sort().pop();
+      if (later) return { error: 'A later price is already on record: ' + money(byDate.get(later)) + ' from ' + fmtDate(later) + '. Pick a start date after it, or fix that entry under Price history.' };
+    } else if (!Array.from(byDate.keys()).some(d => d <= today)) {
+      put(today, curAmt);   // a change dated ahead needs today's price on record to hand over from
+    }
+    put(start, amount);
+  } else if (!o.touched) {
+    // Nothing dated was edited: keep the latest started price in step with
+    // Amount, so an older record whose last point disagrees is corrected.
+    const past = Array.from(byDate.keys()).filter(d => d <= today).sort();
+    if (past.length && cents(byDate.get(past[past.length - 1])) !== cents(amount)) put(today, amount);
+  }
+  const hist = Array.from(byDate.keys()).sort().map(d => d > today ? { date: d, amount: byDate.get(d), sched: true } : { date: d, amount: byDate.get(d) });
+  // Amount is always the price in effect today according to the dates.
+  const past = hist.filter(p => p.date <= today);
+  return { hist, amount: past.length ? past[past.length - 1].amount : (moved && o.start > today ? curAmt : amount) };
+}
+// A quiet second line under a bill's amount when a price change is coming.
+function pendingPriceNote(td, r) {
+  const nx = nextPriceChange(r);
+  if (nx) td.appendChild(el('div', 'acct-sub', money(nx.amount) + ' from ' + fmtDate(nx.date)));
+  return td;
+}
 // Budget placeholders show ~ before their amounts — estimated, not actual.
 function estCell(td, r) {
   if (r.budgetEst && td.firstChild) { td.insertBefore(document.createTextNode('~'), td.firstChild); td.title = 'Budget estimate — a placeholder for an expected future cost'; }
@@ -4014,7 +4149,7 @@ function buildSubsCol(store, key, net) {
         }
         return td; } };
     case 'category': return { label: 'Category', key: 'category', value: r => store.expenseGroupName(r.categoryId), cell: r => { const td = el('td'); const n = store.expenseGroupName(r.categoryId); td.appendChild(valueBadge('subs', 'category', n === '—' ? '' : n)); return td; } };
-    case 'amount': return { label: 'Amount', key: 'amount', num: true, value: r => Number(r.amount) || 0, cell: r => estCell(numCell(Number(r.amount) || 0), r) };
+    case 'amount': return { label: 'Amount', key: 'amount', num: true, value: r => billCurrentAmount(r), cell: r => pendingPriceNote(estCell(numCell(billCurrentAmount(r)), r), r) };
     case 'frequency': return { label: 'Frequency', key: 'freq', value: r => freqLabel(r), cell: r => { const td = el('td'); td.appendChild(valueBadge('subs', 'frequency', freqLabel(r))); return td; } };
     case 'monthly': return { label: 'Monthly', key: 'monthly', num: true, value: r => monthlyEquiv(r), cell: r => estCell(numCell(monthlyEquiv(r), true), r) };
     case 'annual': return { label: 'Annual', key: 'annual', num: true, value: r => annualCost(r), cell: r => estCell(numCell(annualCost(r)), r) };
@@ -4184,9 +4319,14 @@ function renderSubscriptions(view) {
     const sub = withHist.find(r => r.id === subPriceSel) || withHist[0];
     const h = sub.priceHistory.slice().filter(x => x && x.amount != null).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
     const t = priceTrend(sub);
+    // "now" is today's price; a change that has not started is named separately.
+    const nowAmt = billCurrentAmount(sub);
+    const firstPast = h.find(x => String(x.date || '').slice(0, 10) <= todayISO());
+    const nx = nextPriceChange(sub);
     const summ = el('p', 'muted');
     summ.textContent = t.rises + ' increase' + (t.rises === 1 ? '' : 's') + (t.lastRise ? ' · last rose ' + fmtDate(t.lastRise) : '')
-      + ' · now ' + money(t.to) + (t.first != null && t.first !== t.to ? ' (' + (t.to > t.first ? '+' : '') + money(t.to - t.first) + ' since ' + fmtDate(h[0].date) + ')' : '');
+      + ' · now ' + money(nowAmt) + (firstPast && Number(firstPast.amount) !== nowAmt ? ' (' + (nowAmt > Number(firstPast.amount) ? '+' : '') + money(nowAmt - Number(firstPast.amount)) + ' since ' + fmtDate(firstPast.date) + ')' : '')
+      + (nx ? ' · changes to ' + money(nx.amount) + ' on ' + fmtDate(nx.date) : '');
     pcard.appendChild(summ);
     const wrap = el('div', 'chart-wrap'); const cv = document.createElement('canvas'); wrap.appendChild(cv); pcard.appendChild(wrap);
     buildLineChart(cv, { labels: h.map(x => fmtDateShort(x.date)), datasets: [{ label: sub.name, data: h.map(x => Number(x.amount)), borderColor: CHART_PALETTE[0], backgroundColor: CHART_PALETTE[0], stepped: true, pointRadius: 4, tension: 0 }], yTitle: 'Amount ($)' });
@@ -4319,7 +4459,7 @@ function renderBudget(view) {
       const row = el('div', 'mini-row');
       const lft = el('div');
       lft.appendChild(el('span', null, b.name));
-      lft.appendChild(el('div', 'acct-sub', '~' + money(monthlyEquiv(b)) + ' est. · ' + store.expenseGroupName(b.categoryId)));
+      lft.appendChild(el('div', 'acct-sub', '~' + money(monthlyEquivOn(b, billChargeDate(b, year, targetM))) + ' est. · ' + store.expenseGroupName(b.categoryId)));
       row.appendChild(lft);
       const right = el('div', 'brow-actions');
       if (r.state === 'used') {
@@ -4337,7 +4477,7 @@ function renderBudget(view) {
         const logBtn = el('button', 'icon-btn', 'Log actual');
         logBtn.addEventListener('click', () => expenseModal({
           recurringId: b.id, categoryId: b.categoryId, subId: b.subId || '', personId: b.personId,
-          amount: (b.amount != null && b.amount !== '') ? Number(b.amount) : '', title: b.name, vendor: b.vendor || '',
+          amount: (b.amount != null && b.amount !== '') ? billAmountOn(b, billChargeDate(b, year, targetM)) : '', title: b.name, vendor: b.vendor || '',
           date: (year === thisY && targetM === thisM) ? todayISO() : (targetYM + '-01')
         }));
         const skip = el('button', 'icon-btn', 'Not used');
@@ -4364,7 +4504,7 @@ function renderBudget(view) {
     if (b.vendor) nameTd.appendChild(el('div', 'acct-sub', b.vendor));
     tr.appendChild(nameTd);
     tr.appendChild(el('td', null, store.expenseGroupName(b.categoryId)));
-    const amtTd = numCell(Number(b.amount) || 0); amtTd.appendChild(el('div', 'acct-sub', freqLabel(b))); tr.appendChild(amtTd);
+    const amtTd = numCell(billCurrentAmount(b)); amtTd.appendChild(el('div', 'acct-sub', freqLabel(b))); pendingPriceNote(amtTd, b); tr.appendChild(amtTd);
     tr.appendChild(numCell(monthlyEquiv(b), true));
     tr.appendChild(numCell(annualCost(b)));
     tr.appendChild(el('td', 'muted', isSubActive(b) ? fmtDate(nextRenewalDate(b)) : (b.renewalDate ? fmtDate(b.renewalDate) : '—')));
@@ -4765,6 +4905,8 @@ const HELP_SECTIONS = [
     points: [
       'Enter the charge and how often it bills; Clover computes the monthly-equivalent and annual cost, and warns before renewals.',
       'Track priority, status, auto-pay, account/customer numbers (masked), price history, and a one-time vs. recurring frequency.',
+      'When a price changes, edit the bill, type the new Amount and pick the day it starts. A future date keeps the current price until then and switches by itself on that day, so earlier months in the expense grid stay at the old price. Price history in the same dialog lists every dated price, and that is where a wrong date can be fixed.',
+      'The “Billed in” box is only for a bill with no charge at all this calendar year. It is not how you change a price.',
       'Convert any bill to/from a budget placeholder, or into a one-off expense, from its row.',
       'Spent YTD and Spent lifetime show what a bill has really cost, from the expenses linked to it. An expense is linked when its “Linked bill” field points at the bill, which the Budget check-in does for you. Anything logged without that link is not counted, so a dash means nothing is linked yet rather than never paid. Lifetime reads every year, so it may show a ≈ for a moment on first load while the earlier years arrive.'
     ] },
@@ -5304,7 +5446,12 @@ function subscriptionModal(existing) {
   const fCat = select([{ value: '', label: '— Select —' }].concat(s.expenseCategories.map(c => ({ value: c.id, label: c.name }))), r.categoryId || '');
   const fSub = select([{ value: '', label: '—' }], r.subId || '');
   const rebuildSubs = () => { const g = s.expenseCategories.find(c => c.id === fCat.value); const opts = [{ value: '', label: '—' }].concat((g ? g.subs : []).map(x => ({ value: x.id, label: x.name }))); fSub.innerHTML = ''; opts.forEach(o => { const op = el('option'); op.value = o.value; op.textContent = o.label; fSub.appendChild(op); }); if (r.subId) fSub.value = r.subId; };
-  const fAmount = moneyInput(r.amount);
+  // A prefill without an id (e.g. "+ Add budget placeholder" passing {budgetEst:true})
+  // is still a NEW bill — key the wording off a real id, not merely a truthy arg.
+  const isEdit = !!(existing && existing.id);
+  const today0 = todayISO();
+  const curAmt = isEdit ? billCurrentAmount(r, today0) : null;
+  const fAmount = moneyInput(isEdit ? curAmt : r.amount);
   const fFreq = select(FREQUENCIES.map(f => ({ value: f.key, label: f.label })), r.frequency || 'monthly');
   const fInterval = input(r.interval || '', { type: 'number', placeholder: 'N' }); fInterval.min = 1;
   const intervalWrap = field('Interval (N)', fInterval, 'How many months or years between charges.');
@@ -5334,9 +5481,102 @@ function subscriptionModal(existing) {
   body.appendChild(field('Category', fCat, 'The expense category. Manage the list in Settings.'));
   body.appendChild(field('Subcategory', fSub, 'A more specific grouping within the category (optional).'));
   const amtRow = el('div', 'two-col');
-  amtRow.appendChild(field('Amount', fAmount, 'The amount of each charge — not the monthly equivalent. Clover computes monthly/annual from the frequency.'));
+  amtRow.appendChild(field('Amount', fAmount, 'The amount of each charge, not the monthly equivalent. Clover works out monthly and annual from the frequency.' + (isEdit ? ' When the price changes, type the new amount here and pick the day it starts.' : '')));
   amtRow.appendChild(field('Frequency', fFreq, 'How often you are charged. Converted to a monthly-equivalent and annual cost.'));
   body.appendChild(amtRow);
+
+  // ---- Dated price changes (existing bills only) ----
+  // Changing Amount reveals "New price starts". A future date keeps today's
+  // price until then and stores the new one as a scheduled point, which
+  // rollDuePriceChanges applies on the day. Today or a past date changes the
+  // price now and records when it really started. Price history edits every
+  // dated price. Nothing here touches the bill until Save.
+  const histRows = isEdit ? pricePoints(r).map(p => ({ date: p.date, amount: p.amount, removed: false })) : [];
+  let histTouched = false;
+  const fStart = input(today0, { type: 'date' });
+  const startWrap = el('div', 'price-start');
+  startWrap.appendChild(field('New price starts', fStart, 'The day the new amount takes effect. Pick a future date to keep the current price until then; Clover switches to the new price by itself on that day. Pick a past date to record when the change really happened.'));
+  const startOut = el('div', 'unit-resolved'); startOut.setAttribute('aria-live', 'polite');
+  startWrap.appendChild(startOut);
+  const startOf = () => /^\d{4}-\d{2}-\d{2}$/.test(fStart.value) ? fStart.value : today0;
+  const amountMoved = () => { const a = parseFloat(fAmount.value); return curAmt != null && !isNaN(a) && Math.round(a * 100) !== Math.round(curAmt * 100); };
+  const syncStart = () => {
+    const moved = amountMoved();
+    startWrap.style.display = moved ? '' : 'none';
+    if (!moved) { startOut.textContent = ''; return; }
+    const a = Math.round(parseFloat(fAmount.value) * 100) / 100, d = startOf();
+    startOut.textContent = d > today0
+      ? money(curAmt) + ' until ' + fmtDate(isoOfDate(addDays(parseISODate(d), -1))) + ', then ' + money(a) + ' from ' + fmtDate(d)
+      : money(a) + ' from ' + fmtDate(d);
+  };
+  ['input', 'change'].forEach(ev => { fAmount.addEventListener(ev, syncStart); fStart.addEventListener(ev, syncStart); });
+
+  // A change still to come: say so, and offer to cancel it (undoable until Save).
+  const pendWrap = el('div', 'price-pending');
+  const histBox = el('details', 'price-hist');
+  const histSum = el('summary');
+  const histList = el('div', 'field price-hist-list');
+  const renderPending = () => {
+    pendWrap.innerHTML = '';
+    histRows.filter(h => h.date > today0).sort((a, b) => a.date.localeCompare(b.date)).forEach(h => {
+      const row = el('div', 'price-pending-row');
+      if (h.removed) {
+        row.appendChild(el('span', 'muted', 'The change to ' + money(h.amount) + ' on ' + fmtDate(h.date) + ' will be removed when you save.'));
+        const keep = el('button', 'btn-ghost', 'Keep this change'); keep.type = 'button';
+        keep.addEventListener('click', () => { h.removed = false; histTouched = true; renderPending(); renderHist(); });
+        row.appendChild(keep);
+      } else {
+        row.appendChild(el('span', null, 'Changes to ' + money(h.amount) + ' on ' + fmtDate(h.date)));
+        const cancel = el('button', 'btn-ghost', 'Cancel this change'); cancel.type = 'button';
+        cancel.addEventListener('click', () => { h.removed = true; histTouched = true; renderPending(); renderHist(); });
+        row.appendChild(cancel);
+      }
+      pendWrap.appendChild(row);
+    });
+    pendWrap.style.display = pendWrap.childNodes.length ? '' : 'none';
+  };
+  // Price history: every dated price, oldest first, with date and amount
+  // editable so a wrong start date can be put right.
+  const renderHist = () => {
+    histList.innerHTML = '';
+    histSum.textContent = 'Price history (' + histRows.filter(h => !h.removed).length + ')';
+    if (!histRows.length) { histList.appendChild(el('div', 'muted', 'No dated prices yet. One is added when you change the Amount.')); return; }
+    histRows.forEach(h => {
+      if (h.removed) {
+        const row = el('div', 'price-hist-removed');
+        row.appendChild(el('span', 'muted', money(h.amount) + ' from ' + fmtDate(h.date) + ' will be removed when you save.'));
+        const undo = el('button', 'btn-ghost', 'Undo'); undo.type = 'button';
+        undo.setAttribute('aria-label', 'Keep the ' + money(h.amount) + ' price from ' + fmtDate(h.date));
+        undo.addEventListener('click', () => { h.removed = false; histTouched = true; renderHist(); renderPending(); });
+        row.appendChild(undo);
+        histList.appendChild(row);
+        return;
+      }
+      const row = el('div', 'price-hist-row');
+      const d = input(h.date, { type: 'date' }); d.setAttribute('aria-label', 'Date this price started');
+      const a = moneyInput(h.amount); a.setAttribute('aria-label', 'Price from this date');
+      d.addEventListener('change', () => { if (/^\d{4}-\d{2}-\d{2}$/.test(d.value)) { h.date = d.value; histTouched = true; renderPending(); } });
+      a.addEventListener('input', () => { const n = parseFloat(a.value); if (!isNaN(n)) { h.amount = Math.round(n * 100) / 100; histTouched = true; renderPending(); } });
+      const rm = el('button', 'btn-ghost', 'Remove'); rm.type = 'button';
+      rm.setAttribute('aria-label', 'Remove the ' + money(h.amount) + ' price from ' + fmtDate(h.date));
+      rm.addEventListener('click', () => { h.removed = true; histTouched = true; renderHist(); renderPending(); });
+      row.appendChild(d); row.appendChild(a.__wrap);
+      const end = el('div', 'price-hist-end');
+      if (h.date > today0) end.appendChild(el('span', 'muted', 'Scheduled'));
+      end.appendChild(rm);
+      row.appendChild(end);
+      histList.appendChild(row);
+    });
+  };
+  if (isEdit) {
+    body.appendChild(startWrap);
+    body.appendChild(pendWrap);
+    histBox.appendChild(histSum);
+    histBox.appendChild(el('p', 'field-hint', 'Each price this bill has had and the day it started. Fix a wrong date or amount here, or remove one entered by mistake. Changes apply when you save.'));
+    histBox.appendChild(histList);
+    body.appendChild(histBox);
+    renderPending(); renderHist(); syncStart();
+  }
   body.appendChild(intervalWrap);
   const renewField = field('Renewal / due date', fRenew, 'The day it recurs — e.g. the 8th. For an active bill this auto-advances each period (monthly → next month’s same day, annual → next year), so you set it once and it never goes overdue or blank. Drives the renewal warnings (7/14/30/60 days). For a one-time bill this is simply the date it’s due — it never rolls forward.');
   // NOT a "have I paid it yet" flag — it's "is there a charge for this bill in
@@ -5345,8 +5585,8 @@ function subscriptionModal(existing) {
   // expense grid until January. The old "Paid for this year" wording made the
   // ticked default read like a claim you'd already paid it.
   const curYr = new Date().getFullYear();
-  const cPaidYr = checkbox('Applies to ' + curYr, r.notPaidYear !== curYr,
-    'Is there a charge for this bill in ' + curYr + '? Leave it ON for a normal bill — that’s what makes it count toward your Total monthly / annual cards and the expense grid. Untick ONLY when nothing at all is due this calendar year — e.g. an annual bill whose next renewal is in ' + (curYr + 1) + ' that you never paid in ' + curYr + ' — and it drops out of the totals until January, when it resets automatically. This is not a “have I paid it yet” flag: a bill you’ll pay later this year should stay ticked.');
+  const cPaidYr = checkbox('Billed in ' + curYr, r.notPaidYear !== curYr,
+    'Untick only if this bill is not charged at all in ' + curYr + '. To change the price, change the Amount and set when the new price starts. Unticking drops the bill out of your Total monthly and annual cards and the expense grid until January, when it resets by itself. For example, an annual bill whose next renewal is in ' + (curYr + 1) + ' and that you never paid in ' + curYr + '. This is not a “have I paid it yet” box: a bill you will pay later this year stays ticked.');
   const renewRow = el('div', 'two-col');
   renewRow.appendChild(renewField);
   const pyWrap = el('div', 'check-row'); pyWrap.appendChild(cPaidYr);
@@ -5396,9 +5636,6 @@ function subscriptionModal(existing) {
   rebuildSubs(); syncInterval(); syncCatFields(); syncOnce();
   fCat.addEventListener('change', () => { rebuildSubs(); syncCatFields(); });
 
-  // A prefill without an id (e.g. "+ Add budget placeholder" passing {budgetEst:true})
-  // is still a NEW bill — key the wording off a real id, not merely a truthy arg.
-  const isEdit = !!(existing && existing.id);
   openModal({
     title: isEdit ? 'Edit subscription' : 'Add subscription', body: withHistoryTab(body, existing), confirmLabel: 'Save',
     onConfirm: () => {
@@ -5407,23 +5644,17 @@ function subscriptionModal(existing) {
       const amount = parseFloat(fAmount.value);
       if (isNaN(amount)) { fAmount.focus(); toast('Amount is required', 'warn'); return false; }
       const isN = fFreq.value === 'everyNMonths' || fFreq.value === 'everyNYears';
-      // Track amount changes over time (powers the trend arrow + price-history chart).
-      // Append a point only when the amount actually changes; collapse same-day edits.
-      let hist = Array.isArray(r.priceHistory) ? r.priceHistory.slice() : [];
-      // Seed a baseline for a pre-existing bill (no history yet) so its first change
-      // shows as a trend — dated to its renewal anchor when that's in the past.
-      if (!hist.length && r.amount != null && r.amount !== '' && !isNaN(Number(r.amount))) {
-        const anch = parseISODate(r.renewalDate);
-        if (anch && anch < new Date() && Number(r.amount) !== amount) hist.push({ date: r.renewalDate, amount: Number(r.amount) });
-      }
-      const lastH = hist[hist.length - 1];
-      if (!lastH || Number(lastH.amount) !== amount) {
-        if (lastH && lastH.date === todayISO()) hist[hist.length - 1] = { date: todayISO(), amount };
-        else hist.push({ date: todayISO(), amount });
-      }
+      // Dated prices (power the trend arrow, the price-history chart and the
+      // month-by-month projections). One point per date; anything dated after
+      // today is a scheduled change.
+      const ps = isEdit
+        ? nextPriceState({ bill: r, curAmt, amount, start: startOf(), rows: histRows, touched: histTouched, today: todayISO() })
+        : { hist: [{ date: todayISO(), amount }], amount };
+      if (ps.error) { histBox.open = true; fStart.focus(); toast(ps.error, 'warn'); return false; }
+      const hist = ps.hist, finalAmount = ps.amount;
       const item = Object.assign(r, {
         name, vendor: fVendor.value.trim(), categoryId: fCat.value, subId: fSub.value || '',
-        amount, frequency: fFreq.value, interval: isN ? (parseInt(fInterval.value, 10) || 1) : null,
+        amount: finalAmount, frequency: fFreq.value, interval: isN ? (parseInt(fInterval.value, 10) || 1) : null,
         renewalDate: fRenew.value || '', notPaidYear: cPaidYr.__input.checked ? null : new Date().getFullYear(), accountId: resolveAccountId(fAcct.value) || '', backupAccountId: resolveAccountId(fBackup.value) || '',
         personId: fPerson.value, priority: fPriority.value, status: fStatus.value, autoPay: cAuto.__input.checked, budgetEst: cBudget.__input.checked,
         url: fUrl.value.trim(), payUrl: fPayUrl.value.trim(), customerNo: fCust.value.trim(), checkNo: fSubCheckNo.value.trim(),
@@ -5457,12 +5688,12 @@ function recurringMonthsBy(store, catId, payments, validSubIds) {
     if (bill.notPaidYear === activeYear) return;   // nothing due this calendar year
     const once = bill.frequency === 'once';
     const onceMonth = once ? (String(bill.renewalDate || '').slice(0, 4) === String(activeYear) ? monthIdx(bill.renewalDate) : -1) : -1;
-    const me = once ? (Number(bill.amount) || 0) : monthlyEquiv(bill);
     const subOk = bill.subId && (!validSubIds || validSubIds.has(bill.subId));
     for (let mi = 0; mi < 12; mi++) {
       if (once && mi !== onceMonth) continue;
       const overridden = payments.some(p => p.recurringId === bill.id && monthIdx(p.date) === mi);
       if (overridden) continue;
+      const me = billMonthAmount(bill, activeYear, mi);   // that month's price
       out.total[mi] += me;
       if (subOk) (out.subs[bill.subId] = out.subs[bill.subId] || new Array(12).fill(0))[mi] += me;
       else out.none[mi] += me;
@@ -5612,11 +5843,10 @@ function expenseGrid(data) {
   if (recOn) store.state.recurring.filter(isSubActive).filter(b => !knownCats.has(b.categoryId) && b.notPaidYear !== activeYear).forEach(bill => {
     const once = bill.frequency === 'once';
     const om = once ? (String(bill.renewalDate || '').slice(0, 4) === String(activeYear) ? monthIdx(bill.renewalDate) : -1) : -1;
-    const me = once ? (Number(bill.amount) || 0) : monthlyEquiv(bill);
     for (let mi = 0; mi < 12; mi++) {
       if (once && mi !== om) continue;
       if (entries.some(pp => pp.recurringId === bill.id && monthIdx(pp.date) === mi)) continue;
-      orphMonths[mi] += me; orphMask[mi] = true;
+      orphMonths[mi] += billMonthAmount(bill, activeYear, mi); orphMask[mi] = true;
     }
   });
   if (orphMonths.some(v => v > 0)) {
@@ -7918,7 +8148,7 @@ function buildWarnings(store, data, s) {
   renewSoon.slice(0, 6).forEach(x => {
     const w = el('div', 'warn-item');
     w.appendChild(badge('in ' + x.d + 'd', x.d <= 7 ? 'red' : 'amber'));
-    w.appendChild(el('span', null, x.r.name + ' renews — ' + money(Number(x.r.amount) || 0)));
+    w.appendChild(el('span', null, x.r.name + ' renews — ' + money(billAmountOn(x.r, nextRenewalDate(x.r)))));
     list.appendChild(w);
   });
   overdue.forEach(p => {
@@ -7939,7 +8169,7 @@ function upcomingRenewalsCard(store, s) {
     const row = el('div', 'mini-row');
     row.appendChild(el('span', null, x.r.name));
     const right = el('span', 'mini-right');
-    right.appendChild(el('span', 'muted', money(Number(x.r.amount) || 0)));
+    right.appendChild(el('span', 'muted', money(billAmountOn(x.r, nextRenewalDate(x.r)))));
     right.appendChild(badge('in ' + x.d + 'd', x.d <= 7 ? 'red' : x.d <= 30 ? 'amber' : ''));
     row.appendChild(right); list.appendChild(row);
   });
@@ -8207,8 +8437,9 @@ function renderDashboard(view) {
   const incNetThisMonth = incomeNetForMonth(data, focusMonth);
   const spendThisMonth = data.expensePayments.filter(e => monthIdx(e.date) === focusMonth).reduce((a, e) => a + expenseAmount(e), 0);
   const activeSubs = s.recurring.filter(isSubActive);
-  const recurringMonthly = activeSubs.reduce((a, r) => a + monthlyEquiv(r), 0);
-  const recurringAnnual = activeSubs.reduce((a, r) => a + annualCost(r), 0);
+  // Bills at the price for the month and year being viewed.
+  const recurringMonthly = activeSubs.reduce((a, r) => a + monthlyEquivOn(r, billChargeDate(r, activeYear, focusMonth)), 0);
+  const recurringAnnual = activeSubs.reduce((a, r) => a + annualCostIn(r, activeYear), 0);
   // Cashflow left = take-home (net) income − spending − bills.
   const netThisMonth = incNetThisMonth - spendThisMonth - recurringMonthly;
   const incYTD = incomeYTDall(data);
@@ -8332,8 +8563,7 @@ function monthlyIncomeTotals(store, data) {
 function monthlyRecurringTotals(store, payments) {
   const m = new Array(12).fill(0);
   store.state.recurring.filter(isSubActive).forEach(bill => {
-    const me = monthlyEquiv(bill);
-    for (let mi = 0; mi < 12; mi++) { const ov = payments.some(p => p.recurringId === bill.id && monthIdx(p.date) === mi); if (!ov) m[mi] += me; }
+    for (let mi = 0; mi < 12; mi++) { const ov = payments.some(p => p.recurringId === bill.id && monthIdx(p.date) === mi); if (!ov) m[mi] += monthlyEquivOn(bill, billChargeDate(bill, activeYear, mi)); }
   });
   return m;
 }
@@ -9062,7 +9292,7 @@ function calendarEvents(store, year, month) {
       events.push({ day: d, type: 'Expected paycheck', label: (sch.employer || 'Paycheck') + ' expected' + (sch.gross ? ' · ~' + money(Number(sch.gross)) : ''), tone: 'green', gid: 'exp-' + sch.id + '-' + per.payDate });
     });
   });
-  store.state.recurring.filter(isSubActive).forEach(r => { renewalDaysInMonth(r, year, month).forEach(d => events.push({ day: d, type: 'Bill', label: r.name + (r.frequency === 'once' ? ' due · ' : ' renews · ') + money(Number(r.amount) || 0), tone: 'amber', gid: 'bill-' + r.id + '-' + year + '-' + (month + 1) + '-' + d })); });
+  store.state.recurring.filter(isSubActive).forEach(r => { renewalDaysInMonth(r, year, month).forEach(d => events.push({ day: d, type: 'Bill', label: r.name + (r.frequency === 'once' ? ' due · ' : ' renews · ') + money(billAmountOn(r, year + '-' + String(month + 1).padStart(2, '0') + '-' + String(d).padStart(2, '0'))), tone: 'amber', gid: 'bill-' + r.id + '-' + year + '-' + (month + 1) + '-' + d })); });
   store.state.accounts.filter(a => a.type === 'CD' && a.cdMaturity).forEach(a => {
     const name = a.name + (a.last4 ? ' ••' + a.last4 : '');
     const d = dateInMonth(a.cdMaturity, year, month);

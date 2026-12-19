@@ -1029,3 +1029,20 @@ select.attn-empty, .inline-field select.attn-empty,
   .runbook-table tr, .runbook-table tbody { break-inside: avoid; page-break-inside: avoid; }
   .rb-section h2, .rb-inst h3, .rb-inst-contact, .rb-lead { break-after: avoid; page-break-after: avoid; }
 }
+
+/* Bill dialog: dated price changes. Rows stack under 640px so nothing scrolls sideways. */
+.price-pending { display: flex; flex-direction: column; gap: 6px; }
+.price-pending-row, .price-hist-removed { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 13px; }
+.price-pending-row > span, .price-hist-removed > span { min-width: 0; overflow-wrap: anywhere; }
+.price-hist > summary { cursor: pointer; font-size: 12px; font-weight: 500; color: var(--text-muted); padding: 4px 0; }
+.price-hist > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.price-hist > .field-hint { margin: 4px 0 8px; }
+.price-hist-list { gap: 8px; }
+.price-hist-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.price-hist-row > input { width: 100%; min-width: 0; }
+.price-hist-end { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+@media (max-width: 640px) {
+  .price-hist-row { grid-template-columns: minmax(0, 1fr); }
+  .price-hist-end { justify-content: space-between; }
+}
+@media (pointer: coarse) { .price-hist > summary { padding: 13px 0; } }
