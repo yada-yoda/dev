@@ -5,7 +5,7 @@
              Multi-format import/export
    ============================================================ */
 
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.4.1';
 
 // What the UI prints where a value is missing (P&L rows, card SKU, days,
 // suggested price). An en dash reads as "nothing here" without looking
@@ -4006,10 +4006,21 @@ function wireAuthUI() {
     }
   };
 
-  window.addEventListener('firebaseAuthChanged', (e) => {
-    renderAuthState(e.detail);
-    onCloudAuthChanged(e.detail);
-  });
+  // Skip a repeat of the same sign-in state (replay followed by a late event)
+  // so the cloud subscription and the migration offer run once.
+  let lastAuthKey;
+  const applyAuth = (user) => {
+    const key = user ? user.uid : null;
+    if (key === lastAuthKey) return;
+    lastAuthKey = key;
+    renderAuthState(user);
+    onCloudAuthChanged(user);
+  };
+  window.addEventListener('firebaseAuthChanged', (e) => applyAuth(e.detail));
+  // The sign-in may have finished before this page was ready to listen.
+  if (window.firebaseAuthState && window.firebaseAuthState.resolved) {
+    applyAuth(window.firebaseAuthState.user);
+  }
   window.addEventListener('firebaseAuthError', (e) => {
     console.error('Firebase auth error:', e.detail);
   });

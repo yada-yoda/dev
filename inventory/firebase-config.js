@@ -47,6 +47,8 @@ function ensureAuth() {
       googleProvider = new GoogleAuthProvider();
       window.firebaseAuth = auth;
       onAuthStateChanged(auth, (user) => {
+        // Remember the latest state so app.js can pick it up if it was not listening yet.
+        window.firebaseAuthState = { resolved: true, user };
         window.dispatchEvent(new CustomEvent('firebaseAuthChanged', { detail: user }));
       });
       resolve();
