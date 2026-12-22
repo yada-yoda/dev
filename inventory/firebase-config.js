@@ -161,6 +161,32 @@ window.firestoreApi = {
       if (realUnsub) realUnsub();
     };
   },
+  // users/{uid}/meta/{name}: reminder settings (app writes) and run status (worker writes).
+  getMeta: async (uid, name) => {
+    const { db, m } = await ensureFirestore();
+    const snap = await m.getDoc(m.doc(db, 'users', uid, 'meta', name));
+    return snap.exists() ? snap.data() : null;
+  },
+  setMeta: async (uid, name, data) => {
+    const { db, m } = await ensureFirestore();
+    return m.setDoc(m.doc(db, 'users', uid, 'meta', name), data, { merge: true });
+  },
+  subscribeMeta: (uid, name, cb, errCb) => {
+    let realUnsub = null;
+    let cancelled = false;
+    ensureFirestore().then(({ db, m }) => {
+      if (cancelled) return;
+      realUnsub = m.onSnapshot(
+        m.doc(db, 'users', uid, 'meta', name),
+        (snap) => cb(snap.exists() ? snap.data() : null),
+        (err) => { if (errCb) errCb(err); else console.error('meta snapshot error:', err); }
+      );
+    }).catch(err => { if (errCb) errCb(err); });
+    return () => {
+      cancelled = true;
+      if (realUnsub) realUnsub();
+    };
+  },
   subscribeBeanies: (uid, cb, errCb) => {
     let realUnsub = null;
     let cancelled = false;

@@ -66,6 +66,12 @@ const DEMO_ITEMS = [
     research_guide_avg: '40.00', research_guide_date: '',
     research_guide_notes: '',
     private_notes: 'Picked up at estate sale for $5, original owner kept in display case.',
+    original_price: '52.00',
+    history: [
+      { at: '2026-04-22T10:15:00Z', source: 'user', kind: 'created' },
+      { at: '2026-04-25T14:30:00Z', source: 'user', kind: 'status', field: 'status', from: 'Ready to List', to: 'Listed - Both' },
+      { at: '2026-07-14T16:02:00Z', source: 'user', kind: 'price', field: 'price', from: '52.00', to: '45.00' }
+    ],
     created_at: '2026-04-22T10:15:00Z', updated_at: '2026-04-25T14:30:00Z'
   },
   {
@@ -85,13 +91,19 @@ const DEMO_ITEMS = [
     listing_title: 'RARE 1995 Ty Peanut Royal Blue Elephant PVC Pellets Mint',
     cost: '400.00', price: '1200.00', min_price: '950.00',
     status: 'Listed - eBay',
-    date_listed: '2026-04-20',
+    date_listed: '2026-01-05',
     url_ebay: 'https://ebay.com/itm/example-2',
     ebay_item_number: '285234567890',
     research_ebay_avg: '1100.00', research_ebay_date: '2026-04-20',
     research_ebay_notes: 'Recent sold range $950-$1300',
     research_guide_avg: '1500.00',
     quantity: 1, photos: ['demo-photos/peanut-royal-blue.jpg'],
+    original_price: '1350.00',
+    history: [
+      { at: '2026-04-19T08:00:00Z', source: 'user', kind: 'created' },
+      { at: '2026-04-20T09:45:00Z', source: 'import', kind: 'imported', note: 'Filled 14 fields from eBay listing' },
+      { at: '2026-09-03T13:20:00Z', source: 'user', kind: 'price', field: 'price', from: '1350.00', to: '1200.00' }
+    ],
     created_at: '2026-04-19T08:00:00Z', updated_at: '2026-04-20T09:45:00Z'
   },
   {
@@ -147,7 +159,7 @@ const DEMO_ITEMS = [
     listing_title: 'RARE 1995 Ty Rex T-Rex Tie-Dye Beanie Baby PVC Retired',
     cost: '50.00', price: '850.00', min_price: '700.00',
     status: 'Listed - eBay',
-    date_listed: '2026-04-22',
+    date_listed: '2026-12-01',
     research_ebay_avg: '825.00', research_ebay_date: '2026-04-22',
     research_guide_avg: '900.00',
     quantity: 1, photos: ['demo-photos/rex-trex.jpg'],
@@ -222,6 +234,7 @@ const DEMO_ITEMS = [
     cost: '4.00', price: '22.00',
     status: 'Listed - eBay',
     date_listed: '2026-04-18',
+    listing_sync: { ebay: { state: 'ended', checked_at: '2026-12-20T14:00:00Z', misses: 2, price: '22.00', end_date: '' } },
     quantity: 1, photos: ['demo-photos/spinner-spider.jpg'],
     created_at: '2026-04-17T16:00:00Z', updated_at: '2026-04-18T11:00:00Z'
   },

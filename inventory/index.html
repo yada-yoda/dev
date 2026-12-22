@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>The Ledger v1.3.2 · Collectibles Inventory</title>
+<title>The Ledger v1.4.0 · Collectibles Inventory</title>
 <meta name="description" content="The Ledger is a self-hosted inventory manager for Beanie Babies and resale collectibles. Listing-ready capture for Poshmark and eBay, multi-device sync, full import/export.">
 <link rel="canonical" href="https://dev.rizzo.cc/inventory/" />
 <meta name="theme-color" content="#0a0d11" />
@@ -46,7 +46,7 @@
 <link rel="stylesheet" media="print" onload="this.media='all'"
       href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap"></noscript>
-<link rel="stylesheet" href="styles.css?v=1.3.2" />
+<link rel="stylesheet" href="styles.css?v=1.4.0" />
 </head>
 <body>
 
@@ -103,6 +103,7 @@
       <button type="button" class="stat" data-scope="all" title="Show all items"><span class="stat-value" id="statTotal">0</span><span class="stat-label">Items</span></button>
       <button type="button" class="stat" data-scope="active" title="Show active inventory (drafts, ready, listed)"><span class="stat-value" id="statActive">0</span><span class="stat-label">Active</span></button>
       <button type="button" class="stat" data-scope="sold" title="Show sold and shipped items"><span class="stat-value" id="statSold">0</span><span class="stat-label">Sold</span></button>
+      <button type="button" class="stat" data-scope="aging" id="statAgingBtn" title="Listed longer than 90 days. Asking value $0.00."><span class="stat-value" id="statAging">0</span><span class="stat-label">Aging</span></button>
       <div class="stat stat-static" title="Estimated value of active inventory"><span class="stat-value" id="statValue">$0</span><span class="stat-label">Est. Value</span></div>
     </div>
   </div>
@@ -138,6 +139,8 @@
         <option value="price_desc">Price High to Low</option>
         <option value="price_asc">Price Low to High</option>
         <option value="sku_asc">SKU ascending</option>
+        <option value="listed_asc">Longest listed first</option>
+        <option value="next_reminder">Next reminder first</option>
       </select>
     </div>
     <div class="actions">
@@ -236,6 +239,7 @@
       <button class="tab-btn" data-tab="shipping">Shipping</button>
       <button class="tab-btn" data-tab="fees">Fees &amp; Profit</button>
       <button class="tab-btn" data-tab="photos">Photos &amp; Notes</button>
+      <button class="tab-btn" data-tab="history">History</button>
     </nav>
 
     <form class="modal-form" id="itemForm">
@@ -573,6 +577,10 @@
             <input type="number" step="0.01" name="price" placeholder="0.00" />
           </div>
           <div class="field">
+            <label>First asking price <span class="info-tip" data-tip="The first asking price. Filled automatically the first time the price changes; edit it if you know the real first price.">?</span></label>
+            <input type="number" step="0.01" name="original_price" placeholder="0.00" inputmode="decimal" />
+          </div>
+          <div class="field">
             <label>Minimum Accept</label>
             <input type="number" step="0.01" name="min_price" placeholder="0.00" />
           </div>
@@ -629,7 +637,7 @@
             <label>eBay Item Number</label>
             <input type="text" name="ebay_item_number" placeholder="e.g. 285123456789" />
           </div>
-          <div class="field">
+          <div class="field field-span-2">
             <label>eBay Listing URL</label>
             <input type="url" name="url_ebay" placeholder="https://ebay.com/itm/…" />
           </div>
@@ -637,6 +645,53 @@
             <label>Poshmark Listing URL</label>
             <input type="url" name="url_poshmark" placeholder="https://poshmark.com/listing/…" />
           </div>
+        </div>
+
+        <!-- Listing status and reminders: shown for listed items. Controls here have no
+             name attribute on purpose; saveItem reads them from state.editReminders. -->
+        <div class="ls-block" id="listingStatusBlock" hidden>
+          <h4 class="ls-title">Listing status and reminders</h4>
+          <ul class="ls-lines" id="listingSyncLines"></ul>
+          <div class="ls-actions">
+            <button type="button" class="btn btn-ghost" id="syncItemBtn">Check listing now</button>
+            <span class="info-tip" id="syncItemTip" data-tip="" hidden>?</span>
+            <span class="ls-links" id="listingLinks"></span>
+          </div>
+          <ul class="ls-facts" id="reminderFacts"></ul>
+          <div class="field-grid ls-controls">
+            <div class="field">
+              <label for="remItemEnabled">Reminders <span class="info-tip" data-tip="Follow settings uses the switch in Settings. On or Off overrides it for this item only, and only when per-item overrides are allowed there.">?</span></label>
+              <select id="remItemEnabled">
+                <option value="">Follow settings</option>
+                <option value="on">On</option>
+                <option value="off">Off</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="remItemInterval">Interval override <small>days</small> <span class="info-tip" data-tip="Remind about this item every N days, 7 to 365, instead of the interval in Settings. Leave blank to follow Settings.">?</span></label>
+              <input type="number" id="remItemInterval" min="7" max="365" step="1" inputmode="numeric" placeholder="Use settings" />
+              <small class="ls-error" id="remItemIntervalErr" hidden></small>
+            </div>
+            <div class="field field-span-2">
+              <label for="remSnoozeSel">Snooze <span class="info-tip" data-tip="Pause reminders for this item. The countdown picks up again after the snooze date.">?</span></label>
+              <div class="ls-row">
+                <select id="remSnoozeSel">
+                  <option value="7">1 week</option>
+                  <option value="1m">1 month</option>
+                  <option value="3m">3 months</option>
+                </select>
+                <button type="button" class="btn btn-ghost" id="remSnoozeBtn">Snooze</button>
+              </div>
+            </div>
+            <div class="field field-span-2">
+              <div class="ls-row">
+                <button type="button" class="btn btn-ghost" id="remResetBtn">Reset countdown</button>
+                <button type="button" class="btn btn-ghost" id="remUseSettingsBtn">Use settings</button>
+                <span class="info-tip" data-tip="Reset countdown starts the interval again from today. Use settings clears the on/off choice, the interval override and any snooze for this item.">?</span>
+              </div>
+            </div>
+          </div>
+          <p class="settings-muted">Reminder changes are saved with the item.</p>
         </div>
       </section>
 
@@ -956,6 +1011,16 @@
         </div>
       </section>
 
+      <!-- TAB: HISTORY -->
+      <section class="tab-panel" data-panel="history">
+        <div class="panel-intro">
+          <h3>History</h3>
+          <p>What changed on this item, newest first.</p>
+        </div>
+        <div id="historyList"></div>
+        <p class="hist-foot">Changes before this item's first recorded entry were not tracked.</p>
+      </section>
+
       <footer class="modal-footer">
         <button type="button" class="btn btn-danger" id="deleteBtn" style="display:none">Delete</button>
         <div style="flex:1"></div>
@@ -1018,7 +1083,7 @@
     <section class="settings-section">
       <h4>About</h4>
       <dl class="settings-dl">
-        <div><dt>Version</dt><dd id="settingsVersion">v1.3.2</dd></div>
+        <div><dt>Version</dt><dd id="settingsVersion">v1.4.0</dd></div>
         <div><dt>Items</dt><dd id="settingsItemCount">0</dd></div>
         <div><dt>Sync</dt><dd id="settingsSyncStatus">Guest, local only</dd></div>
       </dl>
@@ -1036,6 +1101,57 @@
         Find missing photos
       </button>
       <p class="settings-muted" id="findPhotosNote" hidden></p>
+    </section>
+
+    <section class="settings-section" id="remindersSection">
+      <h4>Listing reminders</h4>
+      <p class="settings-muted" id="remSignedOut">Sign in to get listing reminders by email.</p>
+      <div id="remControls" hidden>
+        <div class="settings-field">
+          <div class="rs-check"><label class="checkbox-label"><input type="checkbox" id="rsEnabled" /> <span>Email me about listings that have not sold</span></label> <span class="info-tip" data-tip="Sends an email when a listing has been up for the number of days below without selling. Nothing in your listings is changed.">?</span></div>
+        </div>
+        <div class="field settings-field">
+          <label for="rsInterval">Days between reminders <span class="info-tip" data-tip="A listing gets a reminder this many days after it was listed, then again this many days after each reminder. 7 to 365.">?</span></label>
+          <input type="number" id="rsInterval" min="7" max="365" step="1" inputmode="numeric" />
+          <small class="ls-error" id="rsIntervalErr" hidden></small>
+        </div>
+        <div class="field settings-field">
+          <label for="rsEmail">Send to <span class="info-tip" data-tip="The address reminders and test emails go to. Starts as your sign-in email.">?</span></label>
+          <input type="email" id="rsEmail" autocomplete="email" autocapitalize="off" spellcheck="false" />
+          <small class="ls-error" id="rsEmailErr" hidden></small>
+        </div>
+        <div class="field settings-field">
+          <label for="rsFormat">Format <span class="info-tip" data-tip="Digest puts every due listing in one email. One email per item sends a separate email for each.">?</span></label>
+          <select id="rsFormat">
+            <option value="digest">Digest</option>
+            <option value="individual">One email per item</option>
+          </select>
+        </div>
+        <div class="field settings-field">
+          <label for="rsHour">Send at <span class="info-tip" data-tip="The hour of the day the daily check runs, in the timezone shown. The timezone comes from the browser that last saved these settings.">?</span></label>
+          <div class="ls-row">
+            <select id="rsHour"></select>
+            <span class="rs-tz" id="rsTz"></span>
+          </div>
+        </div>
+        <div class="settings-field">
+          <label class="checkbox-label"><input type="checkbox" id="rsPoshmark" /> <span>Include Poshmark listings</span></label>
+        </div>
+        <div class="settings-field">
+          <div class="rs-check"><label class="checkbox-label"><input type="checkbox" id="rsOverrides" /> <span>Allow per-item overrides</span></label> <span class="info-tip" data-tip="Lets an item carry its own on/off choice and interval. Turn this off to make every item follow these settings.">?</span></div>
+        </div>
+        <div class="settings-field">
+          <div class="rs-check"><label class="checkbox-label"><input type="checkbox" id="rsSync" /> <span>Check listings daily for price and status changes</span></label> <span class="info-tip" data-tip="Reads your public eBay and Poshmark listings once a day and records price changes and ended listings in the item's History. Nothing is changed on eBay or Poshmark.">?</span></div>
+        </div>
+        <p class="settings-muted rs-note" id="rsNotConfigured" hidden>Reminders are not switched on yet.</p>
+        <div class="rs-buttons">
+          <button type="button" class="btn btn-ghost" id="rsTestBtn">Send test email</button>
+          <button type="button" class="btn btn-ghost" id="rsRunBtn">Run the check now</button>
+          <button type="button" class="btn btn-ghost" id="rsRestoreBtn">Restore defaults</button>
+        </div>
+        <h5 class="rs-activity-title">Activity</h5>
+        <div class="rs-activity" id="rsActivity" aria-live="polite"></div>
+      </div>
     </section>
 
     <section class="settings-section">
@@ -1153,16 +1269,16 @@
 <div id="toast" class="toast"></div>
 
 <footer class="site-footer">
-  <p>The Ledger · Client-side inventory · Optional Google sign-in for sync · Export often · <a href="guides.html" class="footer-link">Listing guides</a><span class="footer-demo-link"> · <a href="?demo=1" id="demoFooterLink" class="footer-link">Try the demo</a></span> · <span id="appVersion">v1.3.2</span></p>
+  <p>The Ledger · Client-side inventory · Optional Google sign-in for sync · Export often · <a href="guides.html" class="footer-link">Listing guides</a><span class="footer-demo-link"> · <a href="?demo=1" id="demoFooterLink" class="footer-link">Try the demo</a></span> · <span id="appVersion">v1.4.0</span></p>
 </footer>
 
 <!-- Cache-bust query string. Bump these (along with the styles.css link
      above) whenever a release ships new JS or CSS, so users on a stale
      browser cache get the new file. The value should match APP_VERSION
      in app.js. -->
-<script type="module" src="firebase-config.js?v=1.3.2"></script>
-<script defer src="beanie-db.js?v=1.3.2"></script>
-<script defer src="demo-data.js?v=1.3.2"></script>
-<script defer src="app.js?v=1.3.2"></script>
+<script type="module" src="firebase-config.js?v=1.4.0"></script>
+<script defer src="beanie-db.js?v=1.4.0"></script>
+<script defer src="demo-data.js?v=1.4.0"></script>
+<script defer src="app.js?v=1.4.0"></script>
 </body>
 </html>
