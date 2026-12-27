@@ -9,6 +9,7 @@ rules_version = '2';
 //   workspaces/{wsId}/members/{uid}          authoritative membership + role
 //   workspaces/{wsId}/rooms/{roomId}         rooms / areas
 //   invites/{inviteId}                       pending collaborator invites
+//   shares/{shareId}                         contractor links (public by id, expiring)
 //
 // Principles
 //   * Membership is proven by the existence of a members/{uid} document.
@@ -295,7 +296,7 @@ service cloud.firestore {
       // room for the rest of the document.
       function mediaCategories() {
         return ['before', 'progress', 'after', 'inspiration', 'damage',
-                'receipt', 'plan', 'document'];
+                'receipt', 'plan', 'document', 'concept'];
       }
       function mediaValid() {
         return request.resource.data.category in mediaCategories()
@@ -328,6 +329,33 @@ service cloud.firestore {
         allow create, update: if canEdit(wsId)
           && request.resource.data.data is bytes
           && request.resource.data.data.size() <= 950000;
+        allow delete: if canEdit(wsId);
+      }
+
+      // ---------- inspirations (AI concepts of a room) ----------
+      // A concept points at two photos: the real 'before' and the generated
+      // picture. The picture has its own 'concept' category, never 'after', so
+      // it can never be mistaken for finished work.
+      function conceptValid() {
+        return request.resource.data.roomId is string
+          && request.resource.data.roomId.size() > 0
+          && request.resource.data.roomId.size() <= 64
+          && request.resource.data.mediaId is string
+          && request.resource.data.mediaId.size() > 0
+          && request.resource.data.mediaId.size() <= 64
+          && textWithin('beforeId', 64)
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 80
+          && request.resource.data.status in ['considering', 'favorite', 'rejected']
+          && textWithin('note', 2000)
+          && textWithin('prompt', 4000);
+      }
+      match /concepts/{conceptId} {
+        allow read: if isMember(wsId);
+        allow create: if canEdit(wsId) && createStamped() && updateStamped() && conceptValid();
+        allow update: if canEdit(wsId) && creationImmutable() && updateStamped() && conceptValid()
+          && request.resource.data.roomId == resource.data.roomId;
         allow delete: if canEdit(wsId);
       }
 
@@ -489,6 +517,55 @@ service cloud.firestore {
         );
 
       allow delete: if signedIn() && canManage(resource.data.workspaceId);
+    }
+
+    // ============================================================
+    // shares/{shareId} — a private link for a contractor.
+    //
+    // The only data in this file readable without signing in, so it is kept
+    // apart from the workspace: a share holds COPIES of the pictures and
+    // notes that were picked, never a pointer into the workspace. There is
+    // nothing to follow back to a budget, a private note or another room.
+    //
+    // The random id is the secret. It can be opened by someone who has it,
+    // never listed or searched. Expiry is checked on every read against the
+    // server's clock. Turning a link off deletes it.
+    // ============================================================
+    match /shares/{shareId} {
+      allow get: if request.time < resource.data.expiresAt
+        || (signedIn() && canManage(resource.data.workspaceId));
+      allow list: if signedIn() && canManage(resource.data.workspaceId);
+
+      allow create: if signedIn()
+        && shareId.size() >= 20
+        && canManage(request.resource.data.workspaceId)
+        && request.resource.data.keys().hasOnly(
+             ['workspaceId', 'rooms', 'expiresAt', 'createdBy', 'createdAt'])
+        && createStamped()
+        && request.resource.data.rooms is list
+        && request.resource.data.rooms.size() > 0
+        && request.resource.data.rooms.size() <= 40
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt > request.time
+        && request.resource.data.expiresAt < request.time + duration.value(32, 'd');
+      allow update: if false;
+      allow delete: if signedIn() && canManage(resource.data.workspaceId);
+
+      match /images/{imageId} {
+        function share() {
+          return get(/databases/$(database)/documents/shares/$(shareId)).data;
+        }
+        allow get: if request.time < share().expiresAt
+          || (signedIn() && canManage(share().workspaceId));
+        allow list: if signedIn() && canManage(share().workspaceId);
+        allow create: if signedIn()
+          && canManage(share().workspaceId)
+          && request.resource.data.keys().hasOnly(['data', 'type', 'width', 'height'])
+          && request.resource.data.data is bytes
+          && request.resource.data.data.size() <= 950000;
+        allow update: if false;
+        allow delete: if signedIn() && canManage(share().workspaceId);
+      }
     }
   }
 }

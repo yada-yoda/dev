@@ -8,12 +8,13 @@
 
 // The ?v on these imports must match the one in index.html: it is what stops a
 // browser pairing a fresh app.js with a cached store.js after a deploy.
-import { CONFIGURED, onAuth, signIn, signOutNow, currentUser } from "./firebase-config.js?v=0.7.0";
-import * as store from "./store.js?v=0.7.0";
-import * as media from "./media.js?v=0.7.0";
-import * as importer from "./importer.js?v=0.7.0";
+import { CONFIGURED, onAuth, signIn, signOutNow, currentUser } from "./firebase-config.js?v=0.8.0";
+import * as store from "./store.js?v=0.8.0";
+import * as media from "./media.js?v=0.8.0";
+import * as importer from "./importer.js?v=0.8.0";
+import { viewInspirations } from "./inspirations.js?v=0.8.0";
 
-export const VERSION = "0.7.0";
+export const VERSION = "0.8.0";
 
 // ---------- tiny DOM helpers ----------
 const $ = (sel) => document.querySelector(sel);
@@ -58,6 +59,7 @@ const NAV = [
   { id: "dashboard", label: "Dashboard", icon: iconGrid },
   { id: "projects",  label: "Projects",  icon: iconList },
   { id: "photos",    label: "Photos",    icon: iconPhoto },
+  { id: "inspirations", label: "Inspirations", icon: iconSplit },
   { id: "ideas",     label: "Ideas",     icon: iconBulb },
   { id: "budget",    label: "Budget",    icon: iconMoney },
   { id: "rooms",     label: "Rooms",     icon: iconRooms },
@@ -402,6 +404,10 @@ function renderRoute() {
   switch (state.route) {
     case "projects": return state.routeId ? viewProject(view, state.routeId) : viewProjects(view);
     case "photos":   return viewPhotos(view);
+    case "inspirations": return viewInspirations(view, state.routeId, {
+      esc, state, toast, track, openModal, showModalError, confirmDialog, fmtDate,
+      hydrateThumbs, rerender: renderRoute
+    });
     case "ideas":    return viewIdeas(view);
     case "budget":   return viewBudget(view);
     case "rooms":    return viewRooms(view);
@@ -1515,7 +1521,7 @@ function photoFieldsHtml(item, isUpload) {
         <span class="info" title="Before, in progress and after drive the comparison view. Receipts and plans keep paperwork out of the photo stream.">i</span>
       </label>
       <select id="pm-cat" ${isUpload ? 'class="needs-choice"' : ""}>
-        ${store.MEDIA_CATEGORIES.map((c) => `<option value="${c.value}" ${item?.category === c.value ? "selected" : ""}>${c.label}</option>`).join("")}
+        ${(item?.category === "concept" ? store.MEDIA_CATEGORIES : store.PICKABLE_CATEGORIES).map((c) => `<option value="${c.value}" ${item?.category === c.value ? "selected" : ""}>${c.label}</option>`).join("")}
       </select>
       <span class="hint">Before and After power the side-by-side comparison.</span>
     </div>
@@ -3337,6 +3343,10 @@ function iconPhoto() {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
     <rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="9" cy="10.5" r="1.8"/>
     <path d="m4.5 17 4.2-4.2a2 2 0 0 1 2.8 0L16 17.5"/><path d="m14.5 14 1.6-1.6a2 2 0 0 1 2.8 0l1.6 1.6"/></svg>`;
+}
+function iconSplit() {
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+    <path d="M8 19H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h3"/><path d="M16 5h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-3"/><path d="M12 3.5v17"/></svg>`;
 }
 function iconBulb() {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">

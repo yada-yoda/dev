@@ -10,7 +10,7 @@
 // ============================================================
 
 // Keep this ?v in step with index.html and app.js — see the note there.
-import { firestore, currentUser } from "./firebase-config.js?v=0.7.0";
+import { firestore, currentUser } from "./firebase-config.js?v=0.8.0";
 
 export const SCHEMA_VERSION = 1;
 const INVITE_DAYS = 14;
@@ -242,6 +242,10 @@ export async function renameWorkspace(wsId, name) {
 export async function deleteWorkspace(wsId) {
   const user = requireUser();
   const { db, m } = await firestore();
+
+  // Contractor links first: they work without the workspace, so they would
+  // otherwise stay open after it was gone.
+  for (const link of await loadShares(wsId)) await deleteShare(link.id);
 
   const [rooms, members, invites] = await Promise.all([
     m.getDocs(m.collection(db, "workspaces", wsId, "rooms")),
@@ -824,8 +828,12 @@ export const MEDIA_CATEGORIES = [
   { value: "damage",      label: "Damage or issue" },
   { value: "receipt",     label: "Receipt" },
   { value: "plan",        label: "Plan or drawing" },
-  { value: "document",    label: "Document" }
+  { value: "document",    label: "Document" },
+  { value: "concept",     label: "AI concept" }
 ];
+
+/** Types a person can pick by hand. AI concepts are added in Inspirations. */
+export const PICKABLE_CATEGORIES = MEDIA_CATEGORIES.filter((c) => c.value !== "concept");
 
 export const mediaCategoryLabel = (v) =>
   MEDIA_CATEGORIES.find((c) => c.value === v)?.label || "Photo";
@@ -913,6 +921,149 @@ export async function deleteMedia(wsId, mediaId) {
   batch.delete(m.doc(db, "workspaces", wsId, "mediaBlobs", mediaId));
   batch.delete(m.doc(db, "workspaces", wsId, "mediaThumbs", mediaId));
   batch.delete(m.doc(db, "workspaces", wsId, "media", mediaId));
+  await batch.commit();
+}
+
+// ============================================================
+// Inspirations: AI concepts of a room, and contractor links
+// ============================================================
+
+export const CONCEPT_STATUSES = [
+  { value: "considering", label: "Considering" },
+  { value: "favorite",    label: "Favorite" },
+  { value: "rejected",    label: "Rejected" }
+];
+export const conceptStatusLabel = (v) =>
+  CONCEPT_STATUSES.find((s) => s.value === v)?.label || "Considering";
+
+export async function loadConcepts(wsId) {
+  const { db, m } = await firestore();
+  const snap = await m.getDocs(m.collection(db, "workspaces", wsId, "concepts"));
+  return snap.docs
+    .map((d) => ({ id: d.id, ...d.data(), createdAt: toDate(d.data().createdAt) }))
+    .sort((a, b) => (a.createdAt?.getTime() || 0) - (b.createdAt?.getTime() || 0));
+}
+
+/** Saves the picture, then the concept that points at it and its before photo. */
+export async function createConcept(wsId, processed, data) {
+  const user = requireUser();
+  const { db, m } = await firestore();
+  const mediaId = await saveMedia(wsId, processed, {
+    category: "concept", caption: data.name, roomId: data.roomId, tags: [], fileName: data.fileName
+  });
+  const ref = m.doc(m.collection(db, "workspaces", wsId, "concepts"));
+  try {
+    await m.setDoc(ref, {
+      roomId: data.roomId,
+      mediaId,
+      beforeId: data.beforeId || null,
+      name: trimTo(data.name, 80),
+      status: "considering",
+      note: "",
+      prompt: trimTo(data.prompt, 4000),
+      createdBy: user.uid,
+      createdAt: m.serverTimestamp(),
+      updatedAt: m.serverTimestamp()
+    });
+  } catch (err) {
+    await deleteMedia(wsId, mediaId).catch(() => { /* the real error matters more */ });
+    throw err;
+  }
+  await logActivity(wsId, "concept_create",
+    `Added "${trimTo(data.name, 80)}" to inspirations for ${trimTo(data.roomName, 80)}`, null);
+  return ref.id;
+}
+
+export async function updateConcept(wsId, conceptId, patch) {
+  const { db, m } = await firestore();
+  const clean = { updatedAt: m.serverTimestamp() };
+  if ("name" in patch) clean.name = trimTo(patch.name, 80);
+  if ("note" in patch) clean.note = trimTo(patch.note, 2000);
+  await m.updateDoc(m.doc(db, "workspaces", wsId, "concepts", conceptId), clean);
+}
+
+/** One favorite per room: the previous one is demoted in the same write. */
+export async function setConceptStatus(wsId, conceptId, status, demoteIds = []) {
+  const { db, m } = await firestore();
+  const batch = m.writeBatch(db);
+  const ref = (id) => m.doc(db, "workspaces", wsId, "concepts", id);
+  demoteIds.forEach((id) =>
+    batch.update(ref(id), { status: "considering", updatedAt: m.serverTimestamp() }));
+  batch.update(ref(conceptId), { status, updatedAt: m.serverTimestamp() });
+  await batch.commit();
+}
+
+export async function deleteConcept(wsId, concept) {
+  const { db, m } = await firestore();
+  const batch = m.writeBatch(db);
+  batch.delete(m.doc(db, "workspaces", wsId, "concepts", concept.id));
+  for (const c of ["mediaBlobs", "mediaThumbs", "media"]) {
+    batch.delete(m.doc(db, "workspaces", wsId, c, concept.mediaId));
+  }
+  await batch.commit();
+}
+
+// ---------- contractor links ----------
+// A link holds copies, not references. The contractor's page can only ever
+// read the copy, so nothing on it leads back into the workspace.
+
+export const shareUrl = (id) => new URL(`share.html#${id}`, location.href.split("#")[0]).href;
+
+/**
+ * @param rooms  [{ name, look, note, before, after }] with media items
+ * @param onStep called with (picturesCopied, totalPictures)
+ */
+export async function createShare(wsId, rooms, days, onStep = () => {}) {
+  const user = requireUser();
+  const { db, m } = await firestore();
+  const ref = m.doc(m.collection(db, "shares"));
+
+  await m.setDoc(ref, {
+    workspaceId: wsId,
+    rooms: rooms.map((r) => ({
+      name: trimTo(r.name, 80), look: trimTo(r.look, 80), note: trimTo(r.note, 2000),
+      width: r.before.width || 3, height: r.before.height || 2
+    })),
+    expiresAt: m.Timestamp.fromMillis(Date.now() + days * 24 * 60 * 60 * 1000),
+    createdBy: user.uid,
+    createdAt: m.serverTimestamp()
+  });
+
+  // One at a time: a whole set in one write could pass Firestore's 10 MB limit.
+  try {
+    let done = 0;
+    for (const [i, r] of rooms.entries()) {
+      for (const [key, item] of [[`b${i}`, r.before], [`c${i}`, r.after]]) {
+        onStep(++done, rooms.length * 2);
+        const data = await loadFullImage(wsId, item.id);
+        if (!data) throw new Error(`A picture for ${r.name} is missing. Add it again, then retry.`);
+        await m.setDoc(m.doc(db, "shares", ref.id, "images", key), {
+          data, type: item.contentType || "image/webp", width: item.width || 0, height: item.height || 0
+        });
+      }
+    }
+  } catch (err) {
+    await deleteShare(ref.id).catch(() => { /* never hand out a half-made link */ });
+    throw err;
+  }
+  return ref.id;
+}
+
+export async function loadShares(wsId) {
+  const { db, m } = await firestore();
+  const snap = await m.getDocs(m.query(m.collection(db, "shares"), m.where("workspaceId", "==", wsId)));
+  return snap.docs
+    .map((d) => ({ id: d.id, rooms: d.data().rooms || [], expiresAt: toDate(d.data().expiresAt), createdAt: toDate(d.data().createdAt) }))
+    .sort((a, b) => (b.createdAt?.getTime() || 0) - (a.createdAt?.getTime() || 0));
+}
+
+/** Turns a link off by deleting it and its copies together. */
+export async function deleteShare(shareId) {
+  const { db, m } = await firestore();
+  const images = await m.getDocs(m.collection(db, "shares", shareId, "images"));
+  const batch = m.writeBatch(db);
+  images.forEach((d) => batch.delete(d.ref));
+  batch.delete(m.doc(db, "shares", shareId));
   await batch.commit();
 }
 

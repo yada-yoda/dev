@@ -484,7 +484,31 @@ color. Tokens:
 - House standards still apply on top (amber attention glow on unset
   decision dropdowns, top-center toasts, card-stacked tables <640px, etc.).
 
+## Inspirations and contractor links. DONE (v0.8.0, 2026-12-26)
+
+Room-by-room AI concepts against a real before photo. Layout "one room at a
+time" was picked by the owner from three. Notes for whoever is next:
+
+- Files: `inspirations.js` (tab), `slider.js` (shared by the tab and the
+  contractor page), `share.html` + `share.js` (what a link opens).
+- `concepts/{id}` points at `mediaId` and `beforeId`. Each version keeps the
+  before photo it was made from, so a newer photo does not misalign old ones.
+- AI pictures use the `concept` photo category. Never file them as `after`.
+- **No image API.** It costs money and breaks the $0 rule. The app only writes
+  the prompt.
+- `shares/{id}` holds copies and is readable without sign-in until it expires.
+  Never add an amount or a workspace reference that means anything to a visitor.
+- Do not set `no-referrer` on `share.html`: the browser key is restricted by
+  website address, so the page would stop loading.
+- This covers the simple half of M5. Still open there: contractor sign-in,
+  uploads from contractors, last-opened date and per-contractor scopes.
+- Bump `?v=` in `inspirations.js`, `share.js` and `share.html` too, along with
+  `index.html`, `app.js` and `store.js`.
+
 ## Decisions log
+
+- **Inspirations (2026-12-26):** own tab, one room at a time, private expiring
+  link for the contractor instead of a print-only sheet.
 
 - **Name (2026-07-27):** RemodelHQ. Folder/URL stays `remodel/` →
   `dev.rizzo.cc/remodel` (cleaner URL; app branding is RemodelHQ).

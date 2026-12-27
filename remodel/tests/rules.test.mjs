@@ -818,6 +818,143 @@ describe('money (M4)', () => {
 });
 
 // ============================================================
+describe('inspirations: AI concepts of a room', () => {
+  const concept = (uid, over = {}) => ({
+    roomId: 'room_kitchen',
+    mediaId: 'm_concept',
+    beforeId: 'm_before',
+    name: 'Light oak',
+    status: 'considering',
+    note: 'Keep the oak',
+    prompt: 'Edit the attached photo',
+    createdBy: uid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    ...over
+  });
+
+  test('editors can add a concept and pick a favorite; viewers and outsiders cannot', async () => {
+    const ref = (u) => doc(as(u), 'workspaces', WS, 'concepts', 'c1');
+    await assertFails(setDoc(ref(VIEWER), concept(VIEWER.uid)));
+    await assertFails(setDoc(ref(OUTSIDER), concept(OUTSIDER.uid)));
+    await assertSucceeds(setDoc(ref(EDITOR), concept(EDITOR.uid)));
+    await assertSucceeds(updateDoc(ref(EDITOR), { status: 'favorite', updatedAt: serverTimestamp() }));
+    await assertSucceeds(getDoc(ref(VIEWER)));
+    await assertFails(getDoc(ref(OUTSIDER)));
+    await assertFails(getDoc(doc(asAnon(), 'workspaces', WS, 'concepts', 'c1')));
+  });
+
+  test('invented statuses, missing pictures and moving rooms are rejected', async () => {
+    const ref = (id) => doc(as(EDITOR), 'workspaces', WS, 'concepts', id);
+    await assertFails(setDoc(ref('c_a'), concept(EDITOR.uid, { status: 'maybe' })));
+    await assertFails(setDoc(ref('c_b'), concept(EDITOR.uid, { mediaId: null })));
+    await assertFails(setDoc(ref('c_c'), concept(EDITOR.uid, { name: '' })));
+    await assertSucceeds(setDoc(ref('c_d'), concept(EDITOR.uid)));
+    await assertFails(updateDoc(ref('c_d'), { roomId: 'room_other', updatedAt: serverTimestamp() }));
+  });
+});
+
+// ============================================================
+describe('contractor links', () => {
+  const SHARE = 'abcdefghij0123456789';
+  const DAY = 24 * 3600 * 1000;
+  const inDays = (n) => Timestamp.fromMillis(Date.now() + n * DAY);
+  const share = (uid, over = {}) => ({
+    workspaceId: WS,
+    rooms: [{ name: 'Kitchen', look: 'Light oak', note: 'Keep the oak' }],
+    expiresAt: inDays(14),
+    createdBy: uid,
+    createdAt: serverTimestamp(),
+    ...over
+  });
+  const image = (n = 1000, over = {}) =>
+    ({ data: Bytes.fromUint8Array(new Uint8Array(n)), type: 'image/webp', width: 3, height: 2, ...over });
+  const seedShare = (id, over = {}) => seed(async (db) => {
+    await setDoc(doc(db, 'shares', id), { ...share(OWNER.uid), createdAt: Timestamp.now(), ...over });
+    await setDoc(doc(db, 'shares', id, 'images', 'b0'), image());
+  });
+
+  test('only an owner or admin can create a link', async () => {
+    for (const u of [EDITOR, VIEWER, ACCOUNTANT, OUTSIDER]) {
+      await assertFails(setDoc(doc(as(u), 'shares', SHARE), share(u.uid)));
+    }
+    await assertFails(setDoc(doc(asAnon(), 'shares', SHARE), share('x')));
+    await assertSucceeds(setDoc(doc(as(ADMIN), 'shares', SHARE), share(ADMIN.uid)));
+    await assertSucceeds(setDoc(doc(as(ADMIN), 'shares', SHARE, 'images', 'b0'), image()));
+  });
+
+  test('someone with the link can open it without signing in', async () => {
+    await seedShare(SHARE);
+    await assertSucceeds(getDoc(doc(asAnon(), 'shares', SHARE)));
+    await assertSucceeds(getDoc(doc(asAnon(), 'shares', SHARE, 'images', 'b0')));
+  });
+
+  test('an expired link shows nothing, pictures included', async () => {
+    await seedShare(SHARE, { expiresAt: Timestamp.fromMillis(Date.now() - 1000) });
+    for (const db of [asAnon(), as(OUTSIDER), as(EDITOR)]) {
+      await assertFails(getDoc(doc(db, 'shares', SHARE)));
+      await assertFails(getDoc(doc(db, 'shares', SHARE, 'images', 'b0')));
+    }
+    await assertSucceeds(getDoc(doc(as(OWNER), 'shares', SHARE)));
+  });
+
+  test('turning a link off removes it and leaves stray pictures unreadable', async () => {
+    await seedShare(SHARE);
+    const db = as(OWNER);
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'shares', SHARE, 'images', 'b0'));
+    batch.delete(doc(db, 'shares', SHARE));
+    await assertSucceeds(batch.commit());
+    await assertFails(getDoc(doc(asAnon(), 'shares', SHARE)));
+    await seed((d) => setDoc(doc(d, 'shares', SHARE, 'images', 'b0'), image()));
+    await assertFails(getDoc(doc(asAnon(), 'shares', SHARE, 'images', 'b0')));
+  });
+
+  test('links and their pictures cannot be listed or searched by a stranger', async () => {
+    await seedShare(SHARE);
+    for (const db of [asAnon(), as(OUTSIDER), as(EDITOR)]) {
+      await assertFails(getDocs(collection(db, 'shares')));
+      await assertFails(getDocs(query(collection(db, 'shares'), where('workspaceId', '==', WS))));
+      await assertFails(getDocs(collection(db, 'shares', SHARE, 'images')));
+    }
+    await assertSucceeds(getDocs(query(collection(as(ADMIN), 'shares'), where('workspaceId', '==', WS))));
+  });
+
+  test('a link opens nothing in the workspace behind it', async () => {
+    await seedShare(SHARE);
+    const db = asAnon();
+    await assertFails(getDoc(doc(db, 'workspaces', WS)));
+    await assertFails(getDoc(doc(db, 'workspaces', WS, 'rooms', 'room_kitchen')));
+    await assertFails(getDocs(collection(db, 'workspaces', WS, 'expenses')));
+    await assertFails(getDocs(collection(db, 'workspaces', WS, 'media')));
+  });
+
+  test('a visitor cannot change, delete or add to a link', async () => {
+    await seedShare(SHARE);
+    for (const db of [asAnon(), as(OUTSIDER), as(EDITOR)]) {
+      await assertFails(deleteDoc(doc(db, 'shares', SHARE)));
+      await assertFails(deleteDoc(doc(db, 'shares', SHARE, 'images', 'b0')));
+      await assertFails(setDoc(doc(db, 'shares', SHARE, 'images', 'x'), image()));
+    }
+    await assertFails(updateDoc(doc(as(OWNER), 'shares', SHARE), { expiresAt: inDays(300) }));
+  });
+
+  test('links need a long id, a near expiry, and may not carry extra fields', async () => {
+    const put = (id, over) => setDoc(doc(as(OWNER), 'shares', id), share(OWNER.uid, over));
+    await assertFails(put('short', {}));
+    await assertFails(put(SHARE, { expiresAt: inDays(90) }));
+    await assertFails(put(SHARE, { expiresAt: inDays(-1) }));
+    await assertFails(put(SHARE, { rooms: [] }));
+    await assertFails(put(SHARE, { approvedBudget: 48000 }));
+    await assertFails(put(SHARE, { workspaceId: OTHER_WS }));
+    await assertSucceeds(put(SHARE, {}));
+    const img = doc(as(OWNER), 'shares', SHARE, 'images', 'big');
+    await assertFails(setDoc(img, image(960000)));
+    await assertFails(setDoc(img, image(10, { price: 5 })));
+  });
+});
+
+// ============================================================
 describe('private notes are physically separated', () => {
   beforeEach(async () => {
     await seed((db) => setDoc(doc(db, 'workspaces', WS, 'privateNotes', 'p1'), {

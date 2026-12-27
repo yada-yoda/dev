@@ -887,3 +887,108 @@ td.date, th.date { white-space: nowrap; }
 }
 
 .total-preview { font-size: 13px; margin: -6px 0 16px; font-variant-numeric: tabular-nums; }
+
+/* ============================================================
+   Inspirations: before / AI concept slider, versions, contractor page
+   Cobalt marks only the slider handle, so the picture stays the focus.
+   ============================================================ */
+.insp { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 26px; }
+.insp-rooms { display: flex; flex-direction: column; gap: 2px; align-self: start; }
+.insp-rooms a {
+  display: block; min-height: 52px; padding: 8px 12px; border-radius: var(--radius);
+  color: var(--ink); text-decoration: none; font-weight: 600;
+}
+.insp-rooms a:hover { background: var(--panel); }
+.insp-rooms a.on { background: var(--panel); box-shadow: inset 0 0 0 1px var(--ink); }
+.insp-rooms small, .insp-ver-t small, .insp-links small {
+  display: block; font-size: 12.5px; font-weight: 500; color: #5c6167;
+}
+.insp-title { margin-bottom: 12px; }
+.insp-gap { margin: 4px 0 14px; }
+.insp-fine { font-size: 12.5px; margin-top: 12px; }
+.insp-empty { text-align: left; }
+.insp-empty p { margin: 0 0 16px; }
+
+.ba { position: relative; width: 100%; border-radius: var(--radius); overflow: hidden; background: var(--panel); --p: 50%; }
+.ba img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.ba .ba-before { clip-path: inset(0 calc(100% - var(--p)) 0 0); }
+.ba input {
+  position: absolute; inset: 0; width: 100%; height: 100%; margin: 0;
+  opacity: 0; cursor: ew-resize; touch-action: pan-y;
+}
+.ba-line { position: absolute; top: 0; bottom: 0; left: var(--p); width: 3px; margin-left: -1.5px; background: #fff; pointer-events: none; }
+.ba-knob {
+  position: absolute; top: 50%; left: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px;
+  border-radius: 50%; border: 3px solid #fff; background: var(--link); color: #fff;
+  display: grid; place-items: center;
+}
+.ba-knob svg { width: 20px; height: 20px; }
+.ba input:focus-visible ~ .ba-line .ba-knob { outline: 3px solid var(--ink); outline-offset: 2px; }
+.ba-tag {
+  position: absolute; bottom: 12px; padding: 4px 10px; border-radius: var(--radius-sm);
+  background: var(--ink); color: #fff; font-size: 12.5px; font-weight: 600; pointer-events: none;
+}
+.ba-tag-l { left: 12px; }
+.ba-tag-r { right: 12px; }
+.ba-msg { display: none; }
+.ba.is-loading > :not(.ba-msg) { visibility: hidden; }
+.ba.is-loading .ba-msg { display: grid; place-items: center; position: absolute; inset: 0; padding: 20px; text-align: center; color: #5c6167; }
+
+.insp-vers { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.insp-ver {
+  flex: 1 1 130px; max-width: 200px; min-width: 0; padding: 0; overflow: hidden; cursor: pointer;
+  font: inherit; color: inherit; text-align: left;
+  background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
+}
+.insp-ver:hover { border-color: var(--ink); }
+.insp-ver[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.insp-ver .tile-img { aspect-ratio: 3 / 2; }
+.insp-ver.is-rejected .tile-img { opacity: .55; }
+.insp-ver-t { display: block; padding: 8px 10px 10px; font-weight: 600; line-height: 1.35; }
+.insp-ver-t .st-favorite { color: var(--good); }
+.insp-ver-t .st-rejected { color: var(--bad); }
+
+.insp-under { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 26px; margin-top: 24px; }
+.insp-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.insp-under textarea { min-height: 110px; }
+.insp-prompt { margin-bottom: 14px; }
+.insp-prompt summary { cursor: pointer; font-weight: 600; font-size: 13px; padding: 10px 0; }
+.insp-prompt p { white-space: pre-wrap; margin-bottom: 10px; font-size: 13px; }
+textarea.insp-out { min-height: 210px; }
+.insp-preview { display: block; max-width: 100%; max-height: 240px; border-radius: var(--radius); margin-bottom: 14px; }
+.insp-shape { background: var(--panel); border-radius: var(--radius); padding: 11px 13px; margin-bottom: 14px; }
+.insp-checks { border: 0; }
+.insp-checks legend { font-size: 12.5px; font-weight: 600; }
+.insp-checks .check-row { min-height: 44px; }
+.insp-links-h { margin: 22px 0 4px; }
+.insp-links { list-style: none; }
+.insp-links li { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--border); }
+
+.share-page { max-width: 920px; margin: 0 auto; padding: 30px 22px calc(70px + env(safe-area-inset-bottom)); }
+.share-warn { background: var(--panel); padding: 13px 15px; border-radius: var(--radius); }
+.share-room { padding: 28px 0; border-top: 1px solid var(--border); }
+.share-warn + .share-room { border-top: 0; }
+.share-room .ba { margin-top: 12px; }
+.share-note { margin-top: 14px; font-size: 15px; max-width: 680px; white-space: pre-line; }
+.share-msg { margin-top: 12vh; }
+.share-msg h1 { margin-bottom: 8px; }
+
+@media (max-width: 860px) {
+  .insp { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .insp-rooms { flex-direction: row; flex-wrap: wrap; gap: 8px; }
+  .insp-rooms a { flex: 1 1 40%; min-width: 0; border: 1px solid var(--border); }
+  .insp-under { grid-template-columns: minmax(0, 1fr); }
+  .insp-ver { flex: 1 1 40%; max-width: none; }
+  .insp .btn, .insp select, .modal .insp-links .btn { min-height: 44px; }
+}
+@media print {
+  /* A slider means nothing on paper, so both pictures print side by side. */
+  .no-print, .ba input, .ba-line { display: none !important; }
+  .share-page { padding: 0; max-width: none; }
+  .share-room { break-inside: avoid; }
+  .ba { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; aspect-ratio: auto !important; max-width: none !important; background: none; }
+  .ba img { position: static; height: auto; }
+  .ba .ba-before { clip-path: none; order: -1; }
+  .ba-tag { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .ba-tag-r { right: auto; left: calc(50% + 16px); }
+}

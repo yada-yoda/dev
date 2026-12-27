@@ -7,7 +7,7 @@ A static single-page app with no build step and no server of its own. Data
 lives in Firebase (free Spark plan), and every access decision is enforced by
 Firestore security rules rather than by the interface.
 
-**Status: v0.7.0 — Milestone 4 in progress, plus CSV import.** Sign-in, workspaces,
+**Status: v0.8.0 — Milestone 4 in progress, plus Inspirations and contractor links.** Sign-in, workspaces,
 roles, invitations, rooms, projects with phases and tasks, and now photos and
 an idea library. Budgets, the product registry and contractor sharing arrive
 in later milestones (see the roadmap below).
@@ -50,6 +50,14 @@ in later milestones (see the roadmap below).
   credit. Approved budgets are set per project, and the totals show committed
   versus paid versus outstanding, per project and overall, with upcoming
   payments called out.
+- **Inspirations.** Room by room: a photo of the room as it is, next to
+  AI-made versions of how it could look, compared with a slider. The app writes
+  the prompt from the room's size, a style and what you want changed. You make
+  the picture in ChatGPT and upload it, so there is nothing extra to pay for.
+  Each version has a status, a note on what to keep, and the prompt behind it.
+- **Contractor links.** Share your favorite version of each room, with its note,
+  through a private link that stops working on the date you pick. No sign-in for
+  the contractor, no prices, and it can be turned off at any time.
 - **Import.** Bring a project or idea list in from another tool as a CSV.
   Columns are matched automatically, you see exactly what will be created
   before anything is written, and re-running the same file is safe.
@@ -147,6 +155,23 @@ Two things do matter, and both are worth checking:
   separate collections, so a contractor's scoped access cannot select them
   even by guessing document ids.
 
+### Contractor links
+
+`shares/{id}` is the only data readable without signing in, so it is kept apart
+from everything else:
+
+- A link holds **copies** of the chosen pictures and notes, never a reference.
+  Nothing on it leads back to a workspace, a budget or another room.
+- The random id is the secret. It can be opened by whoever has it, but links
+  cannot be listed or searched. It sits after the `#` in the address, so it is
+  never sent to the web server.
+- Expiry is checked by the rules on every read, 32 days at most. Turning a link
+  off deletes it along with its copies.
+- The contractor's page carries no analytics.
+
+A link can be forwarded. That is the trade for not making a contractor create an
+account, and the app says so when the link is made.
+
 ## Development
 
 Serve the folder over http (module scripts do not work from `file://`):
@@ -189,7 +214,7 @@ npm install
 npm test
 ```
 
-74 tests cover every role plus the adversarial cases: cross-workspace reads,
+84 tests cover every role plus the adversarial cases: cross-workspace reads,
 direct document-id probing, self-promotion, forging an owner row, backdated
 timestamps, reusing expired, revoked, replayed or someone else's invitation,
 reading private notes as the accountant role, and rewriting or deleting
@@ -205,6 +230,28 @@ activity history. Rules changes ship with their tests in the same commit.
 - Confirm a phone-width window has no horizontal scrollbar on any page.
 
 ## Changelog
+
+### 0.8.0
+
+Adds Inspirations, for the question that comes before any bid: what should this
+room look like?
+
+It keeps a real photo of each room next to AI-made versions of it, lined up under
+a slider. A picture alone does not tell a contractor much, because it is not clear
+which parts you care about. So every version has a note on what to keep, and one
+version per room can be the favorite.
+
+The pictures are made in ChatGPT and uploaded here. Making them inside the app
+would need a paid service, and this app costs nothing to run. What it does instead
+is write the prompt, telling ChatGPT to leave the walls, windows and camera angle
+alone so the before and after line up.
+
+AI pictures have their own photo type. Filing them as "After" would have put them
+in the before and after comparison as if the work were finished.
+
+Favorites can be sent to a contractor as a private link. It opens a separate copy
+with no prices and stops working on the date you choose. Deleting a workspace now
+turns off its links too.
 
 ### 0.7.0
 

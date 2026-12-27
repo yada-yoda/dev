@@ -146,6 +146,9 @@ export function toObjectUrl(mediaId, bytes, type = "image/webp") {
   return url;
 }
 
+/** URL of a picture already loaded this session, or null. Saves a re-read. */
+export const cachedUrl = (mediaId) => urlCache.get(mediaId) || null;
+
 export function forgetObjectUrl(mediaId) {
   const url = urlCache.get(mediaId);
   if (url) {
