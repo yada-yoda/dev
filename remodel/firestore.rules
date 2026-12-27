@@ -440,10 +440,13 @@ service cloud.firestore {
       // One budget document per project, keyed by project id.
       match /budgets/{projectId} {
         allow read: if isMember(wsId);
-        allow write: if canEdit(wsId)
+        allow create, update: if canEdit(wsId)
           && optionalMoney('estimatedCost')
           && optionalMoney('approvedBudget')
           && optionalMoney('contingency');
+        // Separate from the line above: a delete carries no new data, so the
+        // amount checks would refuse it.
+        allow delete: if canEdit(wsId);
       }
 
       // ---------- private notes ----------
@@ -463,7 +466,10 @@ service cloud.firestore {
       }
 
       // ---------- activity log ----------
-      // Append-only: nobody may rewrite or erase history, including the owner.
+      // Append-only: nobody may rewrite or erase history, including the owner,
+      // for as long as the workspace exists. Once the owner has deleted the
+      // workspace itself, they may clear what is left of its log. This is the
+      // same condition that lets them clear their own leftover member row.
       match /activity/{eventId} {
         allow read: if isMember(wsId);
         allow create: if canEdit(wsId)
@@ -473,7 +479,9 @@ service cloud.firestore {
           && request.resource.data.kind.size() <= 40
           && request.resource.data.summary is string
           && request.resource.data.summary.size() <= 300;
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if isOwner(wsId)
+          && !exists(/databases/$(database)/documents/workspaces/$(wsId));
       }
     }
 

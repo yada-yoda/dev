@@ -18,7 +18,7 @@ import {
 } from '@firebase/rules-unit-testing';
 import {
   doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where,
-  getDocs, writeBatch, serverTimestamp, Timestamp, Bytes
+  getDocs, limit, writeBatch, serverTimestamp, Timestamp, Bytes
 } from 'firebase/firestore';
 import { readFileSync } from 'node:fs';
 
@@ -1023,6 +1023,80 @@ describe('activity log is append-only', () => {
     await assertFails(
       setDoc(doc(as(VIEWER), 'workspaces', WS, 'activity', 'a4'), event(VIEWER.uid))
     );
+  });
+});
+
+// ============================================================
+describe('deleting a workspace empties it', () => {
+  const at = () => Timestamp.now();
+  const stamped = (over) => ({ createdBy: OWNER.uid, createdAt: at(), updatedAt: at(), ...over });
+  const CONTENT = {
+    rooms: stamped({ name: 'Hall', type: 'hall', sortOrder: 1 }),
+    projects: stamped({ title: 'Cabinets' }),
+    phases: stamped({ projectId: 'x', name: 'Demo' }),
+    tasks: stamped({ projectId: 'x', title: 'Measure' }),
+    privateNotes: stamped({ body: 'secret' }),
+    media: stamped({ category: 'before', tags: [] }),
+    mediaThumbs: { data: Bytes.fromUint8Array(new Uint8Array([1])) },
+    mediaBlobs: { data: Bytes.fromUint8Array(new Uint8Array([1])) },
+    concepts: stamped({ roomId: 'r', mediaId: 'x', name: 'Oak' }),
+    ideas: stamped({ title: 'Sofa' }),
+    expenses: stamped({ kind: 'payment', total: 10 }),
+    budgets: { approvedBudget: 100 }
+  };
+  const inWs = (db, name, id = 'x') => doc(db, 'workspaces', WS, name, id);
+  const event = { kind: 'k', summary: 's', byUid: EDITOR.uid, at: Timestamp.now() };
+  const dropWorkspace = () => seed((db) => deleteDoc(doc(db, 'workspaces', WS)));
+
+  for (const [name, data] of Object.entries(CONTENT)) {
+    test(`the owner can list and delete ${name}; a viewer or outsider cannot delete`, async () => {
+      await seed((db) => setDoc(inWs(db, name), data));
+      await assertFails(deleteDoc(inWs(as(VIEWER), name)));
+      await assertFails(deleteDoc(inWs(as(OUTSIDER), name)));
+      await assertSucceeds(getDocs(query(collection(as(OWNER), 'workspaces', WS, name), limit(5))));
+      await assertSucceeds(deleteDoc(inWs(as(OWNER), name)));
+    });
+  }
+
+  test('activity stays locked while the workspace exists, even in the same batch', async () => {
+    await seed((db) => setDoc(inWs(db, 'activity'), event));
+    const db = as(OWNER);
+    await assertFails(deleteDoc(inWs(db, 'activity')));
+    const batch = writeBatch(db);
+    batch.delete(inWs(db, 'activity'));
+    batch.delete(doc(db, 'workspaces', WS));
+    await assertFails(batch.commit());
+  });
+
+  test('once the workspace is gone, only its owner can clear the activity', async () => {
+    await seed((db) => setDoc(inWs(db, 'activity'), event));
+    await dropWorkspace();
+    for (const user of [ADMIN, EDITOR, VIEWER, ACCOUNTANT, OUTSIDER]) {
+      await assertFails(deleteDoc(inWs(as(user), 'activity')));
+    }
+    await assertFails(deleteDoc(inWs(asAnon(), 'activity')));
+    await assertFails(updateDoc(inWs(as(OWNER), 'activity'), { summary: 'changed' }));
+    await assertSucceeds(getDocs(query(collection(as(OWNER), 'workspaces', WS, 'activity'), limit(5))));
+    await assertSucceeds(deleteDoc(inWs(as(OWNER), 'activity')));
+  });
+
+  test('losing one workspace opens nothing in another', async () => {
+    await seed((db) => setDoc(doc(db, 'workspaces', OTHER_WS, 'activity', 'x'), event));
+    await dropWorkspace();
+    await assertFails(deleteDoc(doc(as(OWNER), 'workspaces', OTHER_WS, 'activity', 'x')));
+  });
+
+  test('a full page of 200 activity entries clears in one batch', async () => {
+    await seed(async (db) => {
+      const batch = writeBatch(db);
+      for (let i = 0; i < 200; i++) batch.set(inWs(db, 'activity', `e${i}`), event);
+      await batch.commit();
+    });
+    await dropWorkspace();
+    const db = as(OWNER);
+    const batch = writeBatch(db);
+    for (let i = 0; i < 200; i++) batch.delete(inWs(db, 'activity', `e${i}`));
+    await assertSucceeds(batch.commit());
   });
 });
 

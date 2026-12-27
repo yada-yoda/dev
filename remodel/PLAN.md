@@ -384,6 +384,10 @@ activity log, and per-project private notes. Notes for M3:
   to `projects`.
 - `privateNotes/{parentId}` and the append-only `activity` collection are
   live with rules + tests; reuse the same pattern for ideas and media.
+- Deleting a workspace (v0.8.1): a new subcollection must be added to
+  `WORKSPACE_CONTENT` in `store.js`, with an owner delete rule and a line in the
+  "deleting a workspace empties it" tests, or it is left behind. `activity` can
+  be deleted only by the owner and only once the workspace document is gone.
 - Module caching: index.html loads only `app.js?v=X`, which imports
   `store.js?v=X` and `firebase-config.js?v=X`. **Bump all three together**
   on every release or a browser can mix fresh and stale modules.

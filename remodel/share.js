@@ -7,8 +7,8 @@
 // anything else, and the database rules would refuse if it did.
 // ============================================================
 
-import { firestore } from "./firebase-config.js?v=0.8.0";
-import { sliderHtml, fillSlider } from "./slider.js?v=0.8.0";
+import { firestore } from "./firebase-config.js?v=0.8.1";
+import { sliderHtml, fillSlider } from "./slider.js?v=0.8.1";
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

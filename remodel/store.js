@@ -10,7 +10,7 @@
 // ============================================================
 
 // Keep this ?v in step with index.html and app.js — see the note there.
-import { firestore, currentUser } from "./firebase-config.js?v=0.8.0";
+import { firestore, currentUser } from "./firebase-config.js?v=0.8.1";
 
 export const SCHEMA_VERSION = 1;
 const INVITE_DAYS = 14;
@@ -138,7 +138,13 @@ export async function loadMyWorkspaces() {
         m.getDoc(m.doc(db, "workspaces", wsId)),
         m.getDoc(m.doc(db, "workspaces", wsId, "members", user.uid))
       ]);
-      if (!wsSnap.exists() || !memberSnap.exists()) return { wsId, stale: true };
+      // A deletion that was cut off after the workspace document went. Finish
+      // it now; if that fails, the pointer stays so the next load tries again.
+      if (!wsSnap.exists() && memberSnap.exists() && isOwner(memberSnap.data().role)) {
+        const done = await finishWorkspaceDelete(wsId).then(() => true, () => false);
+        return { wsId, gone: true, stale: done };
+      }
+      if (!wsSnap.exists() || !memberSnap.exists()) return { wsId, gone: true, stale: true };
       return {
         id: wsId,
         name: wsSnap.data().name,
@@ -148,7 +154,7 @@ export async function loadMyWorkspaces() {
       };
     } catch (err) {
       // Removed from the workspace, or it was deleted out from under us.
-      if (err?.code === "permission-denied") return { wsId, stale: true };
+      if (err?.code === "permission-denied") return { wsId, gone: true, stale: true };
       throw err;
     }
   }));
@@ -161,7 +167,7 @@ export async function loadMyWorkspaces() {
   }
 
   return results
-    .filter((r) => !r.stale)
+    .filter((r) => !r.gone)
     .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
 }
 
@@ -233,11 +239,62 @@ export async function renameWorkspace(wsId, name) {
   }, { merge: true }).catch(() => { /* label only */ });
 }
 
+// Everything under a workspace except members and activity, which have their
+// own place in the order below. A new subcollection must be added here, or
+// deleting a workspace will leave it behind.
+const WORKSPACE_CONTENT = [
+  "mediaBlobs", "mediaThumbs", "concepts", "ideas", "expenses", "budgets",
+  "privateNotes", "tasks", "phases", "projects", "rooms"
+];
+
+// Well under Firestore's 500 writes per batch.
+const DELETE_PAGE = 200;
+// Deleting a document counts its stored size against the 10 MB a commit may
+// hold, and a photo can be about 1 MB with its thumbnail.
+const PHOTO_DELETE_PAGE = 8;
+
 /**
- * Owner-only. Removes rooms, invites and other members first, then the
- * workspace document, then the owner's own membership row — the rules permit
- * that last step only once the workspace itself is gone, so a workspace can
- * never be left ownerless while it still exists.
+ * Deletes everything a query matches, one page and one batch at a time.
+ * Safe to run again after a failure: it only ever sees what is left.
+ *
+ * @param alongside (id) => refs to delete in the same batch as that document
+ */
+async function deleteMatching(source, pageSize = DELETE_PAGE, alongside = () => []) {
+  const { db, m } = await firestore();
+  for (;;) {
+    const page = await m.getDocs(m.query(source, m.limit(pageSize)));
+    if (page.empty) return;
+    const batch = m.writeBatch(db);
+    page.forEach((d) => {
+      for (const ref of alongside(d.id)) batch.delete(ref);
+      batch.delete(d.ref);
+    });
+    await batch.commit();
+    if (page.size < pageSize) return;
+  }
+}
+
+/**
+ * The steps the rules allow only once the workspace document is gone: the
+ * activity log, then the owner's own membership row. The row goes last
+ * because it is what permits the rest.
+ */
+async function finishWorkspaceDelete(wsId) {
+  const user = requireUser();
+  const { db, m } = await firestore();
+  await deleteMatching(m.collection(db, "workspaces", wsId, "activity"));
+  await m.deleteDoc(m.doc(db, "workspaces", wsId, "members", user.uid));
+}
+
+/**
+ * Owner-only. Empties the workspace, then removes invites and other members,
+ * then the workspace document, then the activity log and the owner's own
+ * membership row. The rules permit those last two only once the workspace is
+ * gone, so a workspace can never be left ownerless, or lose its history,
+ * while it still exists.
+ *
+ * This is many commits, not one. If it stops partway, running it again picks
+ * up what is left, and loadMyWorkspaces finishes the last stage by itself.
  */
 export async function deleteWorkspace(wsId) {
   const user = requireUser();
@@ -247,20 +304,25 @@ export async function deleteWorkspace(wsId) {
   // otherwise stay open after it was gone.
   for (const link of await loadShares(wsId)) await deleteShare(link.id);
 
-  const [rooms, members, invites] = await Promise.all([
-    m.getDocs(m.collection(db, "workspaces", wsId, "rooms")),
-    m.getDocs(m.collection(db, "workspaces", wsId, "members")),
-    m.getDocs(m.query(m.collection(db, "invites"), m.where("workspaceId", "==", wsId)))
+  // Photos go by their metadata, which is small. Listing mediaBlobs instead
+  // would download every picture just to delete it. The pass over mediaBlobs
+  // and mediaThumbs below then finds only strays, normally none.
+  await deleteMatching(m.collection(db, "workspaces", wsId, "media"), PHOTO_DELETE_PAGE, (id) => [
+    m.doc(db, "workspaces", wsId, "mediaBlobs", id),
+    m.doc(db, "workspaces", wsId, "mediaThumbs", id)
   ]);
+  for (const name of WORKSPACE_CONTENT) {
+    await deleteMatching(
+      m.collection(db, "workspaces", wsId, name),
+      name.startsWith("media") ? PHOTO_DELETE_PAGE : DELETE_PAGE
+    );
+  }
 
-  const batch = m.writeBatch(db);
-  rooms.forEach((d) => batch.delete(d.ref));
-  invites.forEach((d) => batch.delete(d.ref));
-  members.forEach((d) => { if (d.id !== user.uid) batch.delete(d.ref); });
-  batch.delete(m.doc(db, "workspaces", wsId));
-  await batch.commit();
-
-  await m.deleteDoc(m.doc(db, "workspaces", wsId, "members", user.uid));
+  await deleteMatching(m.query(m.collection(db, "invites"), m.where("workspaceId", "==", wsId)));
+  await deleteMatching(m.query(
+    m.collection(db, "workspaces", wsId, "members"), m.where("role", "in", INVITABLE_ROLES)));
+  await m.deleteDoc(m.doc(db, "workspaces", wsId));
+  await finishWorkspaceDelete(wsId);
   await m.updateDoc(m.doc(db, "users", user.uid), {
     [`workspaces.${wsId}`]: m.deleteField()
   }).catch(() => { /* pointer prunes itself on next load */ });

@@ -8,13 +8,13 @@
 
 // The ?v on these imports must match the one in index.html: it is what stops a
 // browser pairing a fresh app.js with a cached store.js after a deploy.
-import { CONFIGURED, onAuth, signIn, signOutNow, currentUser } from "./firebase-config.js?v=0.8.0";
-import * as store from "./store.js?v=0.8.0";
-import * as media from "./media.js?v=0.8.0";
-import * as importer from "./importer.js?v=0.8.0";
-import { viewInspirations } from "./inspirations.js?v=0.8.0";
+import { CONFIGURED, onAuth, signIn, signOutNow, currentUser } from "./firebase-config.js?v=0.8.1";
+import * as store from "./store.js?v=0.8.1";
+import * as media from "./media.js?v=0.8.1";
+import * as importer from "./importer.js?v=0.8.1";
+import { viewInspirations } from "./inspirations.js?v=0.8.1";
 
-export const VERSION = "0.8.0";
+export const VERSION = "0.8.1";
 
 // ---------- tiny DOM helpers ----------
 const $ = (sel) => document.querySelector(sel);
@@ -2889,8 +2889,9 @@ async function viewSettings(host) {
       <div class="card danger-zone">
         ${owner ? `
           <h3>Delete this workspace</h3>
-          <p class="muted">Permanently removes the workspace, its rooms and everyone's
-             access. This cannot be undone.</p>
+          <p class="muted">Permanently removes the workspace and everything in it: rooms,
+             projects, photos, inspirations, ideas, budget, notes, history and
+             contractor links. Everyone loses access. This cannot be undone.</p>
           <div style="margin-top:14px"><button class="btn btn-danger btn-sm" id="btn-delete-ws">Delete workspace</button></div>
         ` : `
           <h3>Leave this workspace</h3>
@@ -2978,8 +2979,11 @@ async function viewSettings(host) {
       confirmText: "Delete permanently",
       danger: true,
       body: `
-        <p>This permanently deletes <strong>${esc(ws.name)}</strong>, its rooms, and
-           everyone's access to it. This cannot be undone.</p>
+        <p>This permanently deletes <strong>${esc(ws.name)}</strong> and everything in it,
+           including all photos, the budget and the history. Everyone loses access.
+           This cannot be undone.</p>
+        <p class="muted" style="margin-top:8px">With a lot of photos this can take a while.
+           Keep this page open until it finishes.</p>
         <div class="field" style="margin-top:14px">
           <label for="del-confirm">Type the workspace name to confirm</label>
           <input type="text" id="del-confirm" autocomplete="off" placeholder="${esc(ws.name)}">

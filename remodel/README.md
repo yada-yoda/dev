@@ -7,7 +7,7 @@ A static single-page app with no build step and no server of its own. Data
 lives in Firebase (free Spark plan), and every access decision is enforced by
 Firestore security rules rather than by the interface.
 
-**Status: v0.8.0 — Milestone 4 in progress, plus Inspirations and contractor links.** Sign-in, workspaces,
+**Status: v0.8.1 — Milestone 4 in progress, plus Inspirations and contractor links.** Sign-in, workspaces,
 roles, invitations, rooms, projects with phases and tasks, and now photos and
 an idea library. Budgets, the product registry and contractor sharing arrive
 in later milestones (see the roadmap below).
@@ -37,8 +37,9 @@ in later milestones (see the roadmap below).
   and priorities, tick them off. Overdue tasks are called out.
 - **Private notes.** Per project, stored in a separate collection that
   contractor access can never reach and the accountant role cannot read.
-- **History.** An append-only activity log — nobody can rewrite or delete it,
-  including the owner — shown per project and on the dashboard.
+- **History.** An append-only activity log, shown per project and on the
+  dashboard. Nobody can rewrite or delete it while the workspace exists,
+  including the owner. It goes only when the owner deletes the whole workspace.
 - **Dashboard.** Overall completion, active projects, blocked work needing
   attention, overdue tasks and recent activity.
 - **Photos.** Multi-file upload (the camera, on a phone), sorted into before,
@@ -214,11 +215,12 @@ npm install
 npm test
 ```
 
-84 tests cover every role plus the adversarial cases: cross-workspace reads,
+100 tests cover every role plus the adversarial cases: cross-workspace reads,
 direct document-id probing, self-promotion, forging an owner row, backdated
 timestamps, reusing expired, revoked, replayed or someone else's invitation,
 reading private notes as the accountant role, and rewriting or deleting
-activity history. Rules changes ship with their tests in the same commit.
+activity history. They also check that an owner can clear every collection when
+deleting a workspace. Rules changes ship with their tests in the same commit.
 
 ### Manual checklist
 
@@ -230,6 +232,29 @@ activity history. Rules changes ship with their tests in the same commit.
 - Confirm a phone-width window has no horizontal scrollbar on any page.
 
 ## Changelog
+
+### 0.8.1
+
+Deleting a workspace now deletes everything in it.
+
+Settings said the workspace was permanently removed, but only its rooms, people
+and links were. Projects, tasks, photos, ideas, expenses, notes and history stayed
+in the database. Nobody could open them, yet they still used up the free 1 GB.
+
+The history log needed a decision. It is locked so that nobody can quietly rewrite
+what happened, not even the owner. It stays locked for as long as the workspace
+exists. Only after the owner has deleted the workspace can they clear what is left
+of its log.
+
+Budgets had a bug of their own: the database rules refused to delete one at all,
+even for the owner. That is fixed too.
+
+A large workspace is removed in many small steps. If the page closes partway
+through, the workspace is still listed and can be deleted again. If only the last
+step was missed, the app finishes it the next time you open it.
+
+Workspaces deleted before this version may have left data behind. This update
+cannot reach it, because the membership that gave access is gone.
 
 ### 0.8.0
 
