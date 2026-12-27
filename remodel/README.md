@@ -253,6 +253,11 @@ Favorites can be sent to a contractor as a private link. It opens a separate cop
 with no prices and stops working on the date you choose. Deleting a workspace now
 turns off its links too.
 
+A room can be photographed more than once, so a new version asks which photo it was
+made from and starts on the newest. In Photos, an AI picture cannot be changed to
+another type, and deleting one is done from Inspirations, so a version never loses
+its picture.
+
 ### 0.7.0
 
 An idea can now hold several photos instead of one. A sofa is a showroom

@@ -1459,7 +1459,9 @@ async function openLightbox(mediaId, items, mayEdit) {
       </dl>
       ${mayEdit ? `<div class="row-actions" style="margin-top:14px">
         <button class="btn btn-sec btn-sm" id="lb-edit">Edit details</button>
-        <button class="btn btn-ghost btn-sm" id="lb-delete">Delete</button>
+        ${item.category === "concept"
+          ? `<a class="btn btn-ghost btn-sm" id="lb-insp" href="#/inspirations${item.roomId ? "/" + esc(item.roomId) : ""}">Manage in Inspirations</a>`
+          : `<button class="btn btn-ghost btn-sm" id="lb-delete">Delete</button>`}
       </div>` : ""}`
   });
 
@@ -1475,6 +1477,7 @@ async function openLightbox(mediaId, items, mayEdit) {
     if (slot) { slot.classList.remove("is-loading"); slot.textContent = store.describeError(err); }
   }
 
+  body.querySelector("#lb-insp")?.addEventListener("click", closeModal);
   body.querySelector("#lb-delete")?.addEventListener("click", () => {
     confirmDialog({
       title: "Delete this photo?",
@@ -1520,10 +1523,12 @@ function photoFieldsHtml(item, isUpload) {
       <label for="pm-cat">Type
         <span class="info" title="Before, in progress and after drive the comparison view. Receipts and plans keep paperwork out of the photo stream.">i</span>
       </label>
-      <select id="pm-cat" ${isUpload ? 'class="needs-choice"' : ""}>
+      <select id="pm-cat" ${isUpload ? 'class="needs-choice"' : ""} ${item?.category === "concept" ? "disabled" : ""}>
         ${(item?.category === "concept" ? store.MEDIA_CATEGORIES : store.PICKABLE_CATEGORIES).map((c) => `<option value="${c.value}" ${item?.category === c.value ? "selected" : ""}>${c.label}</option>`).join("")}
       </select>
-      <span class="hint">Before and After power the side-by-side comparison.</span>
+      <span class="hint">${item?.category === "concept"
+        ? "AI concepts keep this type, so one can never pass as a finished After photo."
+        : "Before and After power the side-by-side comparison."}</span>
     </div>
     <div class="field-row">
       <div class="field">

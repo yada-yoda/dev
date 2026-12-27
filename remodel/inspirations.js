@@ -53,6 +53,8 @@ export async function viewInspirations(host, roomId, helpers) {
     const [rooms, items, concepts] = await Promise.all([
       store.loadRooms(ws.id), store.loadMedia(ws.id), store.loadConcepts(ws.id)
     ]);
+    // A slower, older request must not draw over the room picked since.
+    if (state.route !== "inspirations" || state.routeId !== roomId || state.ws !== ws) return;
     state.rooms = rooms;
     data = { rooms: [...rooms], items, concepts };
   } catch (err) {
@@ -70,7 +72,6 @@ export async function viewInspirations(host, roomId, helpers) {
   document.getElementById("btn-share")?.addEventListener("click", promptShare);
 
   const body = document.getElementById("insp-body");
-  if (!body) return;
   if (!data.rooms.length) {
     body.innerHTML = `
       <div class="empty">
@@ -91,7 +92,8 @@ export async function viewInspirations(host, roomId, helpers) {
 const conceptsOf = (room) => data.concepts.filter((c) => c.roomId === room.id);
 const mediaItem = (id) => data.items.find((i) => i.id === id) || null;
 /** The newest before photo is the room's current one; loadMedia sorts by date. */
-const beforeOf = (room) => data.items.find((i) => i.roomId === room.id && i.category === "before") || null;
+const beforesOf = (room) => data.items.filter((i) => i.roomId === room.id && i.category === "before");
+const beforeOf = (room) => beforesOf(room)[0] || null;
 
 function countLabel(room) {
   const n = conceptsOf(room).length;
@@ -102,7 +104,7 @@ function countLabel(room) {
 function sizeOf(room) {
   if (!room.lengthFt || !room.widthFt) return "";
   return `The room is about ${room.lengthFt} by ${room.widthFt} feet${
-    room.ceilingFt ? ` with a ${room.ceilingFt} foot ceiling` : ""}.`;
+    room.ceilingFt ? `, and the ceiling is ${room.ceilingFt} feet high` : ""}.`;
 }
 
 async function pictureUrl(item) {
@@ -165,7 +167,7 @@ function drawRoom(body, room) {
                    pick and what you want changed.</p>` : ""}
               <div class="insp-actions">
                 <button class="btn" data-act="prompt">Write a ChatGPT prompt</button>
-                ${base ? `<button class="btn btn-sec" data-act="version">Upload a version</button>` : ""}
+                ${before ? `<button class="btn btn-sec" data-act="version">Upload a version</button>` : ""}
                 <button class="btn btn-ghost" data-act="before">${before ? "Use a new before photo" : "Add before photo"}</button>
               </div>
               <p class="muted insp-fine">AI concepts are for ideas only. They are not to scale.</p>
@@ -185,7 +187,7 @@ function drawRoom(body, room) {
     }).catch(() => ui.toast("The before photo could not be loaded.", "bad"));
   }
   ui.hydrateThumbs();
-  wireRoom(body, room, current, base);
+  wireRoom(body, room, current);
 }
 
 function fieldsHtml(c, mayEdit) {
@@ -213,7 +215,7 @@ function fieldsHtml(c, mayEdit) {
       <button class="btn btn-ghost btn-sm" data-act="delete">Delete version</button></div>` : ""}`;
 }
 
-function wireRoom(body, room, current, base) {
+function wireRoom(body, room, current) {
   const { toast, state } = ui;
   const wsId = state.ws.id;
   const redraw = () => drawRoom(body, room);
@@ -253,7 +255,7 @@ function wireRoom(body, room, current, base) {
     file.value = "";
     if (!f) return;
     if (purpose === "before") addBefore(room, f);
-    else promptVersion(room, base, f);
+    else promptVersion(room, f);
   });
 
   body.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", () => {
@@ -279,7 +281,8 @@ async function addBefore(room, file) {
       category: "before", caption: "", roomId: room.id, tags: [], fileName: file.name
     });
     ui.track("inspiration_before_add");
-    ui.toast("Before photo added.");
+    ui.toast(conceptsOf(room).length
+      ? "Before photo added. Your next version will use it." : "Before photo added.");
     ui.rerender();
   } catch (err) { ui.toast(store.describeError(err), "bad"); }
 }
@@ -346,14 +349,21 @@ function promptBuilder(room) {
 }
 
 // ---------- versions ----------
-async function promptVersion(room, base, file) {
-  const { esc, openModal, showModalError, toast, track } = ui;
+async function promptVersion(room, file) {
+  const { esc, openModal, showModalError, toast, track, fmtDate } = ui;
+  const befores = beforesOf(room);
+  let base = befores[0];
   const body = openModal({
     title: "Add this version",
     confirmText: "Add version",
     body: `
       <img class="insp-preview" alt="The picture you picked">
       <p class="insp-shape hidden" role="status"></p>
+      ${befores.length > 1 ? `<fieldset class="field insp-bases"><legend>Which photo was it made from?</legend>
+        ${befores.map((b, i) => `<label><input type="radio" name="nv-base" value="${i}" ${i ? "" : "checked"}>
+          <span class="tile-img" data-thumb="${esc(b.id)}"></span>
+          <span>${esc(fmtDate(b.takenAt || b.createdAt))}${i ? "" : ", newest"}</span></label>`).join("")}
+      </fieldset>` : ""}
       <div class="field">
         <label for="nv-name">Name it</label>
         <input type="text" id="nv-name" maxlength="80" autocomplete="off" placeholder="Light oak">
@@ -380,16 +390,21 @@ async function promptVersion(room, base, file) {
   });
   const img = body.querySelector(".insp-preview");
   const url = URL.createObjectURL(file);
-  img.addEventListener("load", () => {
-    URL.revokeObjectURL(url);
+  const checkShape = () => {
+    if (!img.naturalWidth) return;
     const picture = img.naturalWidth / img.naturalHeight;
     const photo = (base.width || 3) / (base.height || 2);
-    if (Math.abs(picture / photo - 1) > 0.06) {
-      const warn = body.querySelector(".insp-shape");
+    const warn = body.querySelector(".insp-shape");
+    const differs = Math.abs(picture / photo - 1) > 0.06;
+    warn.classList.toggle("hidden", !differs);
+    if (differs) {
       warn.textContent = "This picture is a different shape than your before photo, so its edges get cropped and the two may not line up exactly. You can ask ChatGPT to match the shape of your photo.";
-      warn.classList.remove("hidden");
     }
-  });
+  };
+  img.addEventListener("load", () => { URL.revokeObjectURL(url); checkShape(); });
+  body.querySelectorAll('[name="nv-base"]').forEach((r) =>
+    r.addEventListener("change", () => { base = befores[+r.value]; checkShape(); }));
+  if (befores.length > 1) ui.hydrateThumbs();
   img.addEventListener("error", () => showModalError("That file could not be read as an image."));
   img.src = url;
 }
