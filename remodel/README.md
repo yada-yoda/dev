@@ -7,7 +7,7 @@ A static single-page app with no build step and no server of its own. Data
 lives in Firebase (free Spark plan), and every access decision is enforced by
 Firestore security rules rather than by the interface.
 
-**Status: v0.8.1 — Milestone 4 in progress, plus Inspirations and contractor links.** Sign-in, workspaces,
+**Status: v0.8.2 — Milestone 4 in progress, plus Inspirations and contractor links.** Sign-in, workspaces,
 roles, invitations, rooms, projects with phases and tasks, and now photos and
 an idea library. Budgets, the product registry and contractor sharing arrive
 in later milestones (see the roadmap below).
@@ -215,7 +215,7 @@ npm install
 npm test
 ```
 
-100 tests cover every role plus the adversarial cases: cross-workspace reads,
+102 tests cover every role plus the adversarial cases: cross-workspace reads,
 direct document-id probing, self-promotion, forging an owner row, backdated
 timestamps, reusing expired, revoked, replayed or someone else's invitation,
 reading private notes as the accountant role, and rewriting or deleting
@@ -232,6 +232,23 @@ deleting a workspace. Rules changes ship with their tests in the same commit.
 - Confirm a phone-width window has no horizontal scrollbar on any page.
 
 ## Changelog
+
+### 0.8.2
+
+Deleting one project now cleans up its money properly.
+
+The project's approved budget used to stay behind and kept counting, so the
+Approved total on the Budget page was too high. It is now deleted with the project.
+
+Money entries are different. They record what was really spent, and that does not
+change because a project was removed. They stay on the Budget page under "Not
+assigned to a project". The delete message now says so. Leftovers from projects
+deleted earlier are handled the same way, so the totals correct themselves.
+
+Turning off a contractor link now removes its pictures a few at a time. The
+database limits how much one step may delete, and a link with many rooms could go
+over it. That would have left the link on, and stopped its workspace from being
+deleted too.
 
 ### 0.8.1
 

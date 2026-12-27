@@ -8,13 +8,13 @@
 
 // The ?v on these imports must match the one in index.html: it is what stops a
 // browser pairing a fresh app.js with a cached store.js after a deploy.
-import { CONFIGURED, onAuth, signIn, signOutNow, currentUser } from "./firebase-config.js?v=0.8.1";
-import * as store from "./store.js?v=0.8.1";
-import * as media from "./media.js?v=0.8.1";
-import * as importer from "./importer.js?v=0.8.1";
-import { viewInspirations } from "./inspirations.js?v=0.8.1";
+import { CONFIGURED, onAuth, signIn, signOutNow, currentUser } from "./firebase-config.js?v=0.8.2";
+import * as store from "./store.js?v=0.8.2";
+import * as media from "./media.js?v=0.8.2";
+import * as importer from "./importer.js?v=0.8.2";
+import { viewInspirations } from "./inspirations.js?v=0.8.2";
 
-export const VERSION = "0.8.1";
+export const VERSION = "0.8.2";
 
 // ---------- tiny DOM helpers ----------
 const $ = (sel) => document.querySelector(sel);
@@ -1033,7 +1033,7 @@ async function viewProject(host, projectId) {
   $("#btn-delete-project")?.addEventListener("click", () => {
     confirmDialog({
       title: "Delete this project?",
-      message: `"${project.title}", its ${phases.length} phase(s), ${tasks.length} task(s) and its private notes will be removed. This cannot be undone.`,
+      message: `"${project.title}", its ${phases.length} phase(s), ${tasks.length} task(s), private notes and budget will be removed. This cannot be undone. Any money recorded for it stays on the Budget page, not assigned to a project.`,
       confirmText: "Delete project",
       onConfirm: async () => {
         await store.deleteProject(ws.id, project.id);
@@ -2018,6 +2018,12 @@ async function viewBudget(host) {
       `<div class="error-box">${esc(store.describeError(err))}</div>`;
     return;
   }
+
+  // Projects deleted before v0.8.2 left their budget behind and their money
+  // entries pointing at nothing. Neither may count toward a project any more.
+  const known = new Set(state.projects.map((p) => p.id));
+  budgets = Object.fromEntries(Object.entries(budgets).filter(([id]) => known.has(id)));
+  expenses = expenses.map((e) => known.has(e.projectId) ? e : { ...e, projectId: null });
 
   $("#btn-add-expense")?.addEventListener("click", () => promptExpense(null));
 

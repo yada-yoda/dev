@@ -7,9 +7,9 @@
 // contractor's private link. Nothing here calls a paid service.
 // ============================================================
 
-import * as store from "./store.js?v=0.8.1";
-import * as media from "./media.js?v=0.8.1";
-import { sliderHtml, fillSlider } from "./slider.js?v=0.8.1";
+import * as store from "./store.js?v=0.8.2";
+import * as media from "./media.js?v=0.8.2";
+import { sliderHtml, fillSlider } from "./slider.js?v=0.8.2";
 
 const STYLES = [
   "Warm modern, light wood and white",

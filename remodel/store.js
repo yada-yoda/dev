@@ -10,7 +10,7 @@
 // ============================================================
 
 // Keep this ?v in step with index.html and app.js — see the note there.
-import { firestore, currentUser } from "./firebase-config.js?v=0.8.1";
+import { firestore, currentUser } from "./firebase-config.js?v=0.8.2";
 
 export const SCHEMA_VERSION = 1;
 const INVITE_DAYS = 14;
@@ -254,25 +254,28 @@ const DELETE_PAGE = 200;
 const PHOTO_DELETE_PAGE = 8;
 
 /**
- * Deletes everything a query matches, one page and one batch at a time.
- * Safe to run again after a failure: it only ever sees what is left.
- *
- * @param alongside (id) => refs to delete in the same batch as that document
+ * Goes through everything a query matches, one page and one batch at a time.
+ * Safe to run again after a failure: it only ever sees what is left. For the
+ * same reason `write(batch, doc)` must make each document stop matching.
  */
-async function deleteMatching(source, pageSize = DELETE_PAGE, alongside = () => []) {
+async function eachMatching(source, pageSize, write) {
   const { db, m } = await firestore();
   for (;;) {
     const page = await m.getDocs(m.query(source, m.limit(pageSize)));
     if (page.empty) return;
     const batch = m.writeBatch(db);
-    page.forEach((d) => {
-      for (const ref of alongside(d.id)) batch.delete(ref);
-      batch.delete(d.ref);
-    });
+    page.forEach((d) => write(batch, d));
     await batch.commit();
     if (page.size < pageSize) return;
   }
 }
+
+/** @param alongside (id) => refs to delete in the same batch as that document */
+const deleteMatching = (source, pageSize = DELETE_PAGE, alongside = () => []) =>
+  eachMatching(source, pageSize, (batch, d) => {
+    for (const ref of alongside(d.id)) batch.delete(ref);
+    batch.delete(d.ref);
+  });
 
 /**
  * The steps the rules allow only once the workspace document is gone: the
@@ -702,20 +705,28 @@ export async function updateProject(wsId, projectId, data, activityNote) {
   if (activityNote) await logActivity(wsId, "project_update", activityNote, projectId);
 }
 
-/** Removes the project and everything hanging off it, in one batch. */
+/**
+ * Removes the project, its phases, tasks, private note and budget. Money
+ * entries are a record of what was really spent, so they are kept and only
+ * lose their link to the project.
+ *
+ * The project itself goes last: if this stops partway, it is still listed and
+ * can be deleted again.
+ */
 export async function deleteProject(wsId, projectId) {
   const { db, m } = await firestore();
-  const [phases, tasks] = await Promise.all([
-    m.getDocs(m.query(m.collection(db, "workspaces", wsId, "phases"),
-      m.where("projectId", "==", projectId))),
-    m.getDocs(m.query(m.collection(db, "workspaces", wsId, "tasks"),
-      m.where("projectId", "==", projectId)))
-  ]);
+  const ofProject = (name) => m.query(
+    m.collection(db, "workspaces", wsId, name), m.where("projectId", "==", projectId));
+
+  await eachMatching(ofProject("expenses"), DELETE_PAGE, (batch, d) =>
+    batch.update(d.ref, { projectId: null, updatedAt: m.serverTimestamp() }));
+  await deleteMatching(ofProject("tasks"));
+  await deleteMatching(ofProject("phases"));
+
   const batch = m.writeBatch(db);
-  phases.forEach((d) => batch.delete(d.ref));
-  tasks.forEach((d) => batch.delete(d.ref));
-  batch.delete(m.doc(db, "workspaces", wsId, "privateNotes", projectId));
-  batch.delete(m.doc(db, "workspaces", wsId, "projects", projectId));
+  for (const name of ["privateNotes", "budgets", "projects"]) {
+    batch.delete(m.doc(db, "workspaces", wsId, name, projectId));
+  }
   await batch.commit();
 }
 
@@ -1119,14 +1130,29 @@ export async function loadShares(wsId) {
     .sort((a, b) => (b.createdAt?.getTime() || 0) - (a.createdAt?.getTime() || 0));
 }
 
-/** Turns a link off by deleting it and its copies together. */
+/**
+ * Turns a link off by deleting it and its copies, a few pictures at a time so
+ * a link with many rooms stays under the 10 MB a commit may hold.
+ *
+ * The link itself goes last, in the same batch as the final pictures. The
+ * rules check a picture against its link, so pictures left without one could
+ * never be deleted, and a link that is still listed can be turned off again.
+ */
 export async function deleteShare(shareId) {
   const { db, m } = await firestore();
-  const images = await m.getDocs(m.collection(db, "shares", shareId, "images"));
-  const batch = m.writeBatch(db);
-  images.forEach((d) => batch.delete(d.ref));
-  batch.delete(m.doc(db, "shares", shareId));
-  await batch.commit();
+  const ref = m.doc(db, "shares", shareId);
+  const snap = await m.getDoc(ref);
+
+  // createShare names the pictures b0, c0, b1, c1 and so on, one pair per
+  // room. Listing them instead would download every one.
+  const pictures = (snap.data().rooms || []).flatMap((_, i) =>
+    [`b${i}`, `c${i}`].map((key) => m.doc(ref, "images", key)));
+  do {
+    const batch = m.writeBatch(db);
+    pictures.splice(0, PHOTO_DELETE_PAGE).forEach((picture) => batch.delete(picture));
+    if (!pictures.length) batch.delete(ref);
+    await batch.commit();
+  } while (pictures.length);
 }
 
 /** Total stored image bytes, for the storage meter in Settings. */

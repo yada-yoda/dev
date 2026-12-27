@@ -803,6 +803,27 @@ describe('money (M4)', () => {
     await assertFails(getDoc(doc(as(ACCOUNTANT), 'workspaces', OTHER_WS, 'expenses', 'theirs')));
   });
 
+  test('deleting a project: an editor can unlink its money and drop its budget', async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, 'workspaces', WS, 'expenses', 'e1'), {
+        ...expense(OWNER.uid), createdAt: Timestamp.now(), updatedAt: Timestamp.now()
+      });
+      await setDoc(doc(db, 'workspaces', WS, 'budgets', 'p1'), { approvedBudget: 100 });
+    });
+    const run = (user) => {
+      const db = as(user);
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'workspaces', WS, 'expenses', 'e1'), {
+        projectId: null, updatedAt: serverTimestamp()
+      });
+      batch.delete(doc(db, 'workspaces', WS, 'budgets', 'p1'));
+      return batch.commit();
+    };
+    await assertFails(run(VIEWER));
+    await assertFails(run(ACCOUNTANT));
+    await assertSucceeds(run(EDITOR));
+  });
+
   test('budgets follow the same rules and reject a negative approved amount', async () => {
     await assertSucceeds(setDoc(doc(as(EDITOR), 'workspaces', WS, 'budgets', 'p1'), {
       estimatedCost: 16000, approvedBudget: 16000, contingency: 1500
@@ -908,6 +929,18 @@ describe('contractor links', () => {
     await assertFails(getDoc(doc(asAnon(), 'shares', SHARE)));
     await seed((d) => setDoc(doc(d, 'shares', SHARE, 'images', 'b0'), image()));
     await assertFails(getDoc(doc(asAnon(), 'shares', SHARE, 'images', 'b0')));
+  });
+
+  test('a big link goes in steps: pictures first, then the link itself', async () => {
+    await seedShare(SHARE);
+    const db = as(OWNER);
+    await assertSucceeds(deleteDoc(doc(db, 'shares', SHARE, 'images', 'b0')));
+    // A picture that was never copied must not stop the rest.
+    await assertSucceeds(deleteDoc(doc(db, 'shares', SHARE, 'images', 'c0')));
+    await assertSucceeds(deleteDoc(doc(db, 'shares', SHARE)));
+    // The other way round would strand the pictures for good.
+    await seed((d) => setDoc(doc(d, 'shares', SHARE, 'images', 'b0'), image()));
+    await assertFails(deleteDoc(doc(db, 'shares', SHARE, 'images', 'b0')));
   });
 
   test('links and their pictures cannot be listed or searched by a stranger', async () => {
