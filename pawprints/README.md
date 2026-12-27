@@ -1,6 +1,6 @@
 # PawPrints
 
-**Current Version: v0.100.0**
+**Current Version: v0.101.0**
 
 Live: [dev.rizzo.cc/pawprints](https://dev.rizzo.cc/pawprints/)
 
@@ -14,6 +14,7 @@ covers both.
 | File | Description |
 |------|-------------|
 | `index.html` | The whole app — single-file, served by the dev.rizzo.cc deployment |
+| `sw.js` | Service worker that shows phone reminders. Push only: it never caches or serves pages |
 | `og-image.png` | 1200×630 social preview (Open Graph + Twitter) |
 | `site.webmanifest` | PWA manifest — installable to home screen |
 | `favicon.ico` / `favicon-16.png` / `favicon-32.png` / `apple-touch-icon.png` / `icon-192.png` / `icon-512.png` / `icon-maskable.png` | Favicon + PWA + Android adaptive icon set |
@@ -67,6 +68,10 @@ covers both.
   walks, feedings, potty counts, weight change, meds, vet visits and spend per dog, plus every
   supply on hand with a guess at when it runs out. The app builds the summary and
   `pawprints-worker` (`POST /recap/sync`) mails it once per month
+- **Hasn't-been-out reminder** (opt-in, Settings): a phone notification when a dog has no potty or
+  walk logged for a set number of hours (12 by default), with quiet hours. Each phone is turned on
+  separately. On iPhone it needs the Home Screen app and iOS 16.4 or later. The app reports each dog's
+  last outing and `pawprints-worker` (`/push/*`) sends the notification
 - **Insights** — meals today, walks & walk-time, weight trend, and a vet/grooming/supplies
   spend breakdown
 - **Photos stored inline** — uploads are canvas-downscaled to a small thumbnail, so they sync
@@ -111,6 +116,7 @@ covers both.
 
 ## Version History
 
+- **v0.101.0**: **Your phone can now tell you when a dog hasn't been out.** Two things go wrong on a busy day: the dog really does get forgotten, or someone takes the dog out and forgets to log it. Either way you had to open PawPrints to notice. Now, when a dog has gone 12 hours with no potty or walk logged, a notification goes to every phone that asked for it. Turn it on under Settings, in the new "Hasn't-been-out reminder" card. You can change the 12 hours, and quiet hours (10 PM to 7 AM unless you change them) hold a late-night alert until morning. A potty trip logged as "Nothing" doesn't count as going out. Anyone you share your dogs with can turn it on for their own phone, and an outing logged by a sitter who can add entries resets the clock for everyone. **On iPhone this only works from the Home Screen app, on iOS 16.4 or later.** The card walks you through adding it, and has a "Send test notification" button so you can check it works.
 - **v0.100.0** — **A cleanup pass: everything lines up now.** Nothing new to learn, things just sit where you expect them. Vet visit prices stay on the right instead of jumping to the left on phones, and every Care list (vet, grooming, records, meds bought at a visit) shows its cost in the same right-hand column. The Restock list no longer squeezes the item name down to nothing when it has Reorder and Amazon buttons; the buttons drop below the name instead. The Supplies table no longer scrolls sideways on mid-size windows: below 900px wide it switches to the card layout, and above that its buttons stack so the table fits. There is one Call button everywhere (same look in grooming, records, contacts and the vet panel), and records and meds rows now open when you tap them, like vet and grooming rows already did (their Edit buttons are still there). Stat tiles never leave one lonely half-width tile at the end of a row, and big dollar amounts shrink to fit their tile. Smaller fixes: calendar dates, Remove buttons in Settings and the Edit button on your dog list stay on the right; long unbroken notes wrap instead of getting cut off; supply costs line up on the right. **Two small sync safety fixes:** signing out while looking at someone else's shared dog now clears their data from this device, so it can never get mixed into your own records the next time you sign in; and when your device finds entries the cloud is missing, it uploads them right away instead of waiting for your next change.
 - **v0.99.0** — **One potty entry can now record two spots.** Dogs often pee out front and then poop out back on the same trip, and until now that meant logging it twice. When you tap both Pee and Poop, the Where field becomes "Where (pee)" and a second "Where (poop)" picker appears under it. Leave it on "Same spot as above" when everything happened in one place, which is how it always worked. Pick a different spot and the timeline reads "Pee — Front yard · Poop — Backyard". The Popular spots list in Insights credits the pee and the poop to their own spots, and search, the spreadsheet, the PDF, and Google Calendar show both. Entries with only pee or only poop look and save exactly as before.
 - **v0.98.0** — **Grooming visits now have a pick-up time.** You can log when you picked the dog up, next to the appointment time. When both are set on the same day, the grooming list shows how long the visit really took (for example "2h 15m"), and Google Calendar blocks out the real window from drop-off to pick-up instead of a default one-hour slot. The .ics download carries the same end time. If the pick-up is earlier than the appointment, the form shows a gentle "double-check AM/PM" note but still saves; the visit then gets no duration and the usual one-hour block. The spreadsheet export adds "Picked up" and "Duration" columns, and the PDF shows the duration under the date.

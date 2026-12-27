@@ -332,7 +332,7 @@ input[type="date"]::-webkit-date-and-time-value,input[type="time"]::-webkit-date
 // ═══════════════════════════════════════════════
 // VERSION
 // ═══════════════════════════════════════════════
-const APP_VERSION = 'v0.100.0';
+const APP_VERSION = 'v0.101.0';
 // Google Analytics 4 measurement ID for PawPrints. Paste the dedicated property's
 // "G-XXXXXXXXXX" id here to turn analytics on; empty = analytics fully off. Tracking is
 // anonymous (anonymize_ip, no personal data) and is skipped entirely in demo mode.
@@ -1061,6 +1061,7 @@ function restoreTrash(id){
   if(entry.coll==='meds' && oldId) (data.logs||[]).forEach(l => { if(l.type==='med' && l.medId===oldId){ l.medId = rec.id; touchRec(l); } });
   if(entry.coll==='logs' && rec.type==='med') recomputeMedLastGiven(rec.medId);
   if(entry.coll==='logs' && rec.type==='measure') recomputeMeasurements(rec.petId);
+  if(entry.coll==='logs') noteOutingChanged(rec);
   data.trash = data.trash.filter(t=>t.id!==id); markDeleted(id);
   logChange('restored', TRASH_NAMES[entry.coll]||entry.coll, entry.label);
   save(); if(entry.coll==='logs') queueActivitySync();
@@ -1131,6 +1132,7 @@ async function loadFromFirestore(quiet){
         render();
         if(conflicts){ setCloudDirty(true); saveToFirestore(); } // the conflict entries live in the owner's doc; shared mode keeps no local copy
         if(!quiet) showToast('✅ Opened '+(sharedOwnerName?sharedOwnerName+'’s':'shared')+' dogs ('+(SHARE_ACCESS_LABEL[sharedAccess]||'access')+')');
+        outAfterLoad(uid, !quiet);
         return;
       }
       // Own data — merge remote into local by id across each collection (same id on both
@@ -1165,6 +1167,7 @@ async function loadFromFirestore(quiet){
       if(keptNewer || conflicts || localOnlyKept) setCloudDirty(true);
       data.gcalEvents = Object.assign({}, d.gcalEvents||{}, data.gcalEvents||{});
       data.settings = Object.assign({}, d.settings||{}, data.settings||{});
+      adoptOutSettings(d.settings);
       if(d.sharedWith) data.sharedWith = d.sharedWith;
       if(data.settings.theme){ try { localStorage.setItem('pawprints_theme', data.settings.theme); } catch(e){} applyTheme(data.settings.theme); }
       // The selected dog is per-device: a resume pull must not silently switch the dog the next entry is logged for.
@@ -1181,6 +1184,7 @@ async function loadFromFirestore(quiet){
       showToast('⚠️ Couldn’t open that shared profile — check the code and that they added your email');
       exitSharedProfile(true);
     } else if(data.pets.length) saveToFirestore();
+    outAfterLoad(uid, !quiet);
   } catch(e){
     console.error('Firestore load error:', e);
     if(shared){ showToast('⚠️ No access to that profile — ask the owner to add your email under Sharing'); exitSharedProfile(true); }
@@ -1245,6 +1249,7 @@ async function saveToFirestore(){
           if(logConflicts(found)) setCloudDirty(true);
           pruneAged();
           data.gcalEvents = Object.assign({}, remote.gcalEvents||{}, data.gcalEvents||{});
+          if(adoptOutSettings(remote.settings)) rescued++;
         }
       } catch(e){ /* pre-read failed (offline?) — still save what we have */ }
     }
@@ -1259,7 +1264,7 @@ async function saveToFirestore(){
       // cause a rare false conflict entry, never a missed one).
       unsyncedEdits.clear();
     }
-    if(rescued){ saveLocal(); render(); }
+    if(rescued){ saveLocal(); syncOutState(); render(); }
     if(cloudSaveOk !== true){ cloudSaveOk = true; if(currentView==='today') render(); }
   } catch(e){
     console.error('Firestore save error:', e);
@@ -1421,6 +1426,7 @@ function mergeFromLocalStorage(){
     // The stored copy came from another open page of this app on this device, not from the cloud.
     // A conflict always comes with a replacement, so `adopted` is non-zero and the dirty flag set below carries the entries to the cloud.
     logConflicts(found, 'another open copy of PawPrints on this device');
+    if(adoptOutSettings(stored.settings)) adopted++;
     if(adopted) pruneAged();
   }
   adopted += reconcileJournal();
@@ -1473,7 +1479,7 @@ function loadLocal(){
   if(reconcileJournal()) setCloudDirty(true);
 }
 function persist(){ if(!demoMode) setCloudDirty(true); saveLocal(); saveToFirestore(); }
-function save(rerender){ persist(); if(typeof syncReorderPrefs==='function') syncReorderPrefs(); if(typeof syncRecapPrefs==='function') syncRecapPrefs(); if(rerender !== false) render(); }
+function save(rerender){ persist(); if(typeof syncReorderPrefs==='function') syncReorderPrefs(); if(typeof syncRecapPrefs==='function') syncRecapPrefs(); syncOutState(); if(rerender !== false) render(); }
 
 function exportJSON(){ dl(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}), 'pawprints-backup-' + todayISO() + '.json'); showToast('💾 Backup saved'); }
 function dl(blob,name){ const u = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = u; a.download = name; a.click(); URL.revokeObjectURL(u); }
@@ -1765,6 +1771,7 @@ function settingsPageHTML(){
       + '<p style="font-size:11px;color:var(--text-secondary);margin-top:12px;margin-bottom:0">The .json backup is the one to keep for restoring later. The spreadsheet (Excel/Sheets, one tab per category) and PDF are for viewing &amp; sharing.</p></div>'
     + '<div class="card"><div class="label" style="margin-top:0">History</div>'
       + '<button class="btn" onclick="openHistory()">🕘 Activity &amp; change history'+((data.auditLog&&data.auditLog.length)?' <span class="chip-2" style="font-size:10px;margin-left:4px">'+data.auditLog.length+'</span>':'')+'</button></div>'
+    + (currentUser && !demoMode ? '<div class="card"><div id="settings-outrule">'+outRuleHTML()+'</div><div id="settings-outphone" aria-live="polite" style="border-top:1px solid var(--border);margin-top:16px;padding-top:16px">'+outPhoneHTML()+'</div></div>' : '')
     + (sharedOwnerUid ? '' : '<div class="card"><div id="settings-lists">'+settingsListsHTML()+'</div></div>')
     + '<div class="card"><div id="settings-sharing">'+(currentUser ? settingsSharingHTML() : '<div class="label" style="margin-top:0">Sharing</div><p style="font-size:12px;color:var(--text-secondary)">Sign in (top of the page) to share access with a sitter or family member.</p>')+'</div></div>'
     + '<div class="card"><div id="settings-trash">'+settingsTrashHTML()+'</div></div>'
@@ -2516,7 +2523,7 @@ function addLog(entry){
   if(typeof queueActivitySync==='function') queueActivitySync();
   return rec.id;
 }
-function delLog(id){ if(denyLog()) return; const l = data.logs.find(x=>x.id===id); if(l) trashRecord('logs', l, recLabel('logs', l)); data.logs =data.logs.filter(x=>x.id!==id); markDeleted(id); if(l) logChange('deleted', LOG_ENTITY[l.type]||'activity', (logSummary(l)||'').replace(/<[^>]+>/g,'')); if(l && l.type==='med') recomputeMedLastGiven(l.medId); if(l && l.type==='measure') recomputeMeasurements(l.petId); save(); queueActivitySync(); }
+function delLog(id){ if(denyLog()) return; const l = data.logs.find(x=>x.id===id); if(l) trashRecord('logs', l, recLabel('logs', l)); data.logs =data.logs.filter(x=>x.id!==id); markDeleted(id); if(l) logChange('deleted', LOG_ENTITY[l.type]||'activity', (logSummary(l)||'').replace(/<[^>]+>/g,'')); if(l && l.type==='med') recomputeMedLastGiven(l.medId); if(l && l.type==='measure') recomputeMeasurements(l.petId); noteOutingChanged(l); save(); queueActivitySync(); }
 
 // Quick buttons
 function quickWater(){
@@ -4995,6 +5002,7 @@ function saveEditLog(id){
   else if(l.type === 'med'){ l.givenBy = fv('e-by'); recomputeMedLastGiven(l.medId); }
   else if(l.type === 'measure'){ l.neck = fv('e-neck'); l.chest = fv('e-chest'); l.length = fv('e-len'); l.height = fv('e-ht'); l.unit = fv('e-munit')||'in'; recomputeMeasurements(l.petId); }
   logChange('edited', LOG_ENTITY[l.type]||'activity', (logSummary(l)||'').replace(/<[^>]+>/g,''));
+  noteOutingChanged(l);
   closeModal(); save(); showToast('✅ Updated');
   if(l.type==='walk') checkWalkBadges(true);
   queueActivitySync();
@@ -5528,6 +5536,241 @@ async function syncReorderPrefs(force){
     _lastReorderSig = sig;
     await workerFetch('/reorder/sync', { method:'POST', body: JSON.stringify({ enabled, email, items }) });
   } catch(e){ _lastReorderSig = null; /* leave dirty so the next change retries */ }
+}
+
+// ── "Hasn't been out" phone reminders ──
+// The worker sends a push when a dog has no potty or walk logged for N hours. This side tells it
+// the rule and each dog's last outing (syncOutState), and opts this device in or out (push functions).
+const OUT_KEYS = ['outRemOn','outRemHours','outQuietOn','outQuietStart','outQuietEnd','outRemMod'];
+function outSettings(){
+  const s = data.settings || {}, h = Math.round(num(s.outRemHours) || 12);
+  return { on: !!s.outRemOn, hours: Math.min(48, Math.max(1, h)), quietOn: s.outQuietOn !== false, quietStart: s.outQuietStart || '22:00', quietEnd: s.outQuietEnd || '07:00' };
+}
+// Settings merges let this device's copy win, so a second device with an old copy would switch the
+// reminder back on (or off) at the worker. These keys carry a save time instead: the newest wins.
+function adoptOutSettings(from){
+  if(!from || !((from.outRemMod||0) > ((data.settings||{}).outRemMod||0))) return false;
+  data.settings = data.settings || {};
+  OUT_KEYS.forEach(k => { if(from[k] !== undefined) data.settings[k] = from[k]; });
+  return true;
+}
+// Newest real outing per dog, as epoch ms (0 = never). A walk counts; a potty trip counts when it
+// produced something (same test as pottySplitCard). Entries over 10 minutes ahead are ignored.
+function lastOutByPet(pets, logs, now){
+  const last = {};
+  (logs||[]).forEach(l => {
+    if(!l || typeof l.dateTime !== 'string') return;
+    const went = l.type==='walk' || (l.type==='potty' && (l.result==='Pee' || l.result==='Poop' || l.result==='Both' || !!(l.stool && String(l.stool).trim())));
+    if(!went) return;
+    const t = new Date(l.dateTime).getTime();
+    if(t > (last[l.petId]||0) && t <= now + 600000) last[l.petId] = t;
+  });
+  return (pets||[]).filter(p => p && p.id).map(p => ({ id:p.id, name:p.name||'', lastOut:last[p.id]||0 }));
+}
+let _lastOutSig = null, _outReadyUid = null, _outDenied = '';
+let _outAllowLower = false; // a walk/potty entry was deleted, edited or restored here, so the worker may move a time backwards
+function noteOutingChanged(l){ if(l && (l.type==='walk' || l.type==='potty')) _outAllowLower = true; }
+function deviceTz(){ try { return Intl.DateTimeFormat().resolvedOptions().timeZone || appTimezone(); } catch(e){ return appTimezone(); } }
+// Unlike the reorder sync this also runs for helpers who can log: a sitter's walk must reset the clock.
+async function syncOutState(force){
+  let lower = false;
+  try {
+    const owner = activeUid();
+    // _outReadyUid: until this owner's doc has loaded, memory may hold old settings or someone else's dogs.
+    if(!currentUser || demoMode || !canLog() || _outReadyUid !== owner) return;
+    const who = currentUser.uid+'|'+owner;
+    if(_outDenied === who) return;
+    if((data.settings||{}).outRemOn == null && !pushDeviceOn()) return; // never used: send nothing
+    const o = outSettings();
+    const body = { ownerUid:owner, enabled:o.on, hours:o.hours, quietOn:o.quietOn, quietStart:o.quietStart, quietEnd:o.quietEnd, tz:deviceTz(), pets: o.on ? lastOutByPet(data.pets, data.logs, Date.now()) : [] };
+    if(!sharedOwnerUid) body.allowed = [...new Set([...(data.sharedWrite||[]), ...(data.sharedRead||[])].map(e => String(e||'').trim().toLowerCase()).filter(Boolean))].sort();
+    const sig = JSON.stringify(body);
+    if(!force && sig === _lastOutSig && !_outAllowLower) return;
+    lower = _outAllowLower; _outAllowLower = false; _lastOutSig = sig;
+    if(lower) body.allowLower = true;
+    const r = await workerFetch('/push/state', { method:'POST', body: JSON.stringify(body) });
+    if(r.status === 403){ _outDenied = who; return; }
+    if(!r.ok) throw new Error('push-state '+r.status);
+  } catch(e){ _lastOutSig = null; if(lower) _outAllowLower = true; /* leave dirty so the next change retries */ }
+}
+// Runs after every successful cloud load (sign-in, opening a shared dog, coming back to the app).
+function outAfterLoad(uid, force){
+  if(!currentUser || uid !== activeUid()) return;
+  if(_outReadyUid !== uid){ _outReadyUid = uid; _outAllowLower = false; force = true; }
+  syncOutState(force); pushSelfRepair();
+}
+
+// This device's opt-in. The flag is per device; the browser's own permission always has the last word.
+const PUSH_ON_KEY = 'pawprints_push_on', PUSH_CHECK_KEY = 'pawprints_push_checked';
+let _pushCfg = null, _pushCfgAt = 0, _pushCfgLoading = null, _pushBusy = false;
+function pushSupported(){ return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+function pushFlag(){ try { return localStorage.getItem(PUSH_ON_KEY) === '1'; } catch(e){ return false; } }
+function setPushFlag(on){ try { if(on) localStorage.setItem(PUSH_ON_KEY, '1'); else { localStorage.removeItem(PUSH_ON_KEY); localStorage.removeItem(PUSH_CHECK_KEY); } } catch(e){} }
+function pushDeviceOn(){ return pushFlag() && pushSupported() && Notification.permission === 'granted'; }
+function pushDeviceWord(){ return /iPhone|iPod|Android.*Mobile/i.test(navigator.userAgent) ? 'phone' : 'device'; }
+function loadPushConfig(fresh){
+  if(_pushCfgLoading) return _pushCfgLoading;
+  if(_pushCfg && !fresh) return Promise.resolve(_pushCfg);
+  const timeout = new Promise((_,rej) => setTimeout(() => rej(new Error('timeout')), 10000));
+  _pushCfgLoading = Promise.race([fetch(PAWPRINTS_WORKER+'/push/config', { cache:'no-store' }).then(r => r.json()), timeout])
+    .then(j => (j && j.ok && j.configured && j.publicKey) ? { ready:true, key:j.publicKey } : { ready:false })
+    .catch(() => ({ ready:false }))
+    .then(c => { _pushCfg = c; _pushCfgAt = Date.now(); _pushCfgLoading = null; refreshOutPhone(); return c; });
+  return _pushCfgLoading;
+}
+function pushKeyBytes(k){ const b = atob(k.replace(/-/g,'+').replace(/_/g,'/') + '='.repeat((4 - k.length % 4) % 4)); return Uint8Array.from(b, c => c.charCodeAt(0)); }
+// False only when the subscription was made with a different server key. Browsers that don't expose the key pass.
+function pushKeyMatches(sub, key){
+  const have = sub.options && sub.options.applicationServerKey; if(!have) return true;
+  const a = new Uint8Array(have), b = pushKeyBytes(key);
+  return a.length === b.length && a.every((x,i) => x === b[i]);
+}
+async function currentPushSub(){ const reg = await navigator.serviceWorker.getRegistration(); return reg ? reg.pushManager.getSubscription() : null; }
+// Registers sw.js and returns a subscription for the server's current key. `renew` drops the existing one first.
+async function ensurePushSub(key, renew){
+  await navigator.serviceWorker.register('sw.js');
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if(sub && (renew || !pushKeyMatches(sub, key))){ await sub.unsubscribe(); sub = null; }
+  return sub || reg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey:pushKeyBytes(key) });
+}
+function postPushSub(sub){ return workerFetch('/push/subscribe', { method:'POST', body: JSON.stringify({ ownerUid:activeUid(), subscription:sub.toJSON(), tz:deviceTz() }) }); }
+function stampPushCheck(){ try { localStorage.setItem(PUSH_CHECK_KEY, currentUser.uid+'|'+activeUid()+'|'+Date.now()); } catch(e){} }
+async function enablePush(){
+  if(_pushBusy || !currentUser || demoMode || !pushSupported()) return;
+  const w = pushDeviceWord();
+  const ask = Notification.requestPermission(); // first, straight from the tap: iOS refuses to ask later
+  _pushBusy = true; refreshOutPhone();
+  let msg = '';
+  try {
+    const perm = await ask;
+    if(perm !== 'granted') msg = perm === 'denied' ? 'Notifications are blocked for PawPrints' : 'Notifications were not allowed, so this '+w+' is still off';
+    else {
+      const cfg = await loadPushConfig(!(_pushCfg && _pushCfg.ready));
+      if(!cfg.ready) msg = 'Reminders are not available right now. Try again later.';
+      else {
+        let sub = null;
+        try { sub = await ensurePushSub(cfg.key); } catch(e){ console.warn('push subscribe failed:', e); }
+        if(!sub) msg = 'This '+w+' could not set up notifications. Try again.';
+        else {
+          const r = await postPushSub(sub);
+          if(r.status === 403) msg = 'Your account cannot get reminders for these dogs. Ask the owner to check Sharing.';
+          else if(!r.ok) msg = 'The PawPrints server could not turn this '+w+' on. Try again later.';
+          else { setPushFlag(true); stampPushCheck(); syncOutState(true); msg = 'Reminders are on for this '+w; }
+        }
+      }
+    }
+  } catch(e){ msg = 'Could not reach the PawPrints server. Check your connection and try again.'; }
+  _pushBusy = false; refreshOutPhone(); showToast(msg);
+}
+async function disablePush(){
+  if(_pushBusy) return;
+  _pushBusy = true; refreshOutPhone();
+  let off = false;
+  try {
+    const sub = await currentPushSub();
+    if(!sub) off = true;
+    else {
+      try { off = (await workerFetch('/push/unsubscribe', { method:'POST', body: JSON.stringify({ ownerUid:activeUid(), endpoint:sub.endpoint }) })).ok; } catch(e){}
+      // Dropping the browser's subscription is enough by itself: the old address stops working.
+      try { off = (await sub.unsubscribe()) || off; } catch(e){}
+    }
+  } catch(e){}
+  if(off) setPushFlag(false);
+  _pushBusy = false; refreshOutPhone();
+  showToast(off ? 'Reminders are off for this '+pushDeviceWord() : 'Could not turn reminders off. Try again.');
+}
+async function sendTestPush(){
+  if(_pushBusy || !currentUser) return;
+  _pushBusy = true; refreshOutPhone();
+  let msg = '';
+  try {
+    const sub = await currentPushSub();
+    const j = sub ? await (await workerFetch('/push/test', { method:'POST', body: JSON.stringify({ ownerUid:activeUid(), endpoint:sub.endpoint }) })).json() : { unknown:true };
+    if(j.ok && j.sent) msg = 'Test sent. It should arrive in a few seconds.';
+    else if(j.gone || j.unknown){
+      const cfg = await loadPushConfig(true);
+      const r = cfg.ready ? await postPushSub(await ensurePushSub(cfg.key, !!j.gone)) : null;
+      if(r && r.ok) stampPushCheck();
+      msg = r && r.ok ? 'Reconnected this '+pushDeviceWord()+'. Tap Send test again.' : 'The test could not be sent. Try again later.';
+    } else msg = 'The test could not be sent. Try again later.';
+  } catch(e){ msg = 'Could not send the test. Check your connection and try again.'; }
+  _pushBusy = false; refreshOutPhone(); showToast(msg);
+}
+// Silent upkeep for a device that is already on: replaces a lost subscription or one made with an old
+// server key, and re-confirms the device with the server. At most every 12 hours unless something changed.
+async function pushSelfRepair(){
+  if(!currentUser || demoMode || _pushBusy || !pushFlag()) return;
+  if(!pushDeviceOn()){ setPushFlag(false); refreshOutPhone(); return; }
+  try {
+    const who = currentUser.uid+'|'+activeUid()+'|';
+    let last = ''; try { last = localStorage.getItem(PUSH_CHECK_KEY) || ''; } catch(e){}
+    if(last.startsWith(who) && Date.now() - Number(last.slice(who.length)) < 12*3600000 && await currentPushSub()) return;
+    const cfg = await loadPushConfig(true);
+    const still = () => pushFlag() && !_pushBusy && currentUser && currentUser.uid+'|'+activeUid()+'|' === who; // turned off, signed out or switched meanwhile
+    if(!cfg.ready || !still()) return;
+    const sub = await ensurePushSub(cfg.key);
+    if(!still()) return;
+    const r = await postPushSub(sub);
+    if((r.ok || r.status === 403) && still()) stampPushCheck();
+  } catch(e){ /* tried again on the next load */ }
+}
+
+// ── Settings card: the shared rule, then this device ──
+function outRuleHTML(){
+  const o = outSettings(), can = canManage(), dis = can ? '' : ' disabled';
+  const time = (id, label, v) => '<div style="flex:1 1 120px;min-width:0"><label class="label" for="'+id+'">'+label+'</label><input class="input" type="time" id="'+id+'" value="'+esc(v)+'" style="margin-bottom:0"'+dis+'></div>';
+  return '<div class="label" style="margin-top:0">'+svgIcon('restock',16)+' Hasn\'t-been-out reminder'+tip('Watches each dog separately. A walk or a potty trip with a pee or poop restarts that dog\'s clock. A potty trip logged as Nothing does not.')+'</div>'
+    + '<p style="font-size:12px;color:var(--text-secondary);margin-bottom:12px;line-height:1.5">Sends a phone notification when a dog has gone too long without a logged outing, in case the dog still needs to go or someone forgot to log it.</p>'
+    + '<label style="display:flex;align-items:center;gap:8px;font-size:14px;margin-bottom:12px;cursor:pointer"><input type="checkbox" id="out-on" '+(o.on?'checked':'')+dis+'> Remind us when a dog hasn\'t been out</label>'
+    + '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:14px;margin-bottom:14px"><label for="out-hours">Remind after</label><input class="input" type="number" inputmode="numeric" min="1" max="48" step="1" id="out-hours" value="'+o.hours+'" style="margin-bottom:0;width:84px"'+dis+'><span>hours with no potty or walk logged</span></div>'
+    + '<div style="display:flex;align-items:center;font-size:14px;margin-bottom:8px"><label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="out-quiet-on" '+(o.quietOn?'checked':'')+dis+'> Quiet hours</label>'+tip('Uses the time zone of the phone or computer that last updated PawPrints.')+'</div>'
+    + '<div style="display:flex;flex-wrap:wrap;gap:12px">'+time('out-quiet-start','From',o.quietStart)+time('out-quiet-end','To',o.quietEnd)+'</div>'
+    + '<p style="font-size:12px;color:var(--text-secondary);margin:6px 0 12px;line-height:1.5">An alert that comes due during quiet hours arrives when they end.</p>'
+    + (can ? '<button class="btn" onclick="saveOutReminder()">Save reminder</button>'
+           : '<p style="font-size:12px;color:var(--text-secondary);margin:0">Only the owner or someone with full access can change this.</p>');
+}
+function outPhoneHTML(){
+  const w = pushDeviceWord(), on = outSettings().on, busy = _pushBusy ? ' disabled' : '';
+  const muted = t => '<p style="font-size:12px;color:var(--text-secondary);margin:0;line-height:1.5">'+t+'</p>';
+  const head = '<div class="label" style="margin-top:0">This '+w+'</div>';
+  const missing = on ? '<p style="font-size:13px;font-weight:600;color:var(--warning);margin-bottom:8px;line-height:1.5">The reminder is on, but this '+w+' will not get it yet.</p>' : '';
+  if(isIOS() && !isStandalone()) return head + missing + muted('On iPhone and iPad, reminders only work from the Home Screen app (iOS 16.4 or later). Add PawPrints to your Home Screen, open it from the new icon, then turn reminders on there.')
+    + '<button class="btn" style="margin-top:10px" onclick="a2hsModal()">Add to Home Screen</button>';
+  if(!pushSupported()) return head + muted(isIOS() ? 'Reminders need iOS 16.4 or later. Update in the Settings app under General, Software Update.' : 'This browser cannot show reminders.');
+  if(!_pushCfgLoading && (!_pushCfg || (!_pushCfg.ready && Date.now() - _pushCfgAt > 60000))) loadPushConfig(true);
+  if(!_pushCfg) return head + muted('Checking whether reminders are available...');
+  if(!_pushCfg.ready) return head + muted('Reminders are not available right now.');
+  if(Notification.permission === 'denied') return head + missing + muted(isIOS()
+    ? 'Notifications are blocked for PawPrints. To undo that, open the Settings app, tap Notifications, tap PawPrints, and turn on Allow Notifications. Then come back here.'
+    : 'Notifications are blocked for PawPrints. To undo that, open this site\'s settings from the icon beside the web address, set Notifications to Allow, then reload the page.');
+  if(!pushDeviceOn()) return head + missing + '<button class="btn-primary" style="max-width:300px" onclick="enablePush()"'+busy+'>'+(_pushBusy ? 'Turning on...' : 'Turn on for this '+w)+'</button>'
+    + '<div style="margin-top:8px">'+muted('Each phone is turned on separately.')+'</div>';
+  return head + '<div style="display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;color:var(--success);margin-bottom:10px">'+svgIcon('restock',18)+' On for this '+w+'</div>'
+    + (on ? '' : '<p style="font-size:13px;color:var(--warning);margin-bottom:10px;line-height:1.5">Nothing will be sent until the reminder is switched on above.</p>')
+    + '<div style="display:flex;flex-wrap:wrap;gap:8px"><button class="btn" style="flex:1 1 auto;justify-content:center" onclick="sendTestPush()"'+busy+'>Send test notification</button>'
+    + '<button class="btn" style="flex:1 1 auto;justify-content:center;background:transparent;color:var(--text-secondary)" onclick="disablePush()"'+busy+'>Turn off for this '+w+'</button></div>';
+}
+// Only the device half re-renders on its own, so an unsaved change in the rule above is never wiped.
+function refreshOutPhone(){
+  const el = document.getElementById('settings-outphone'); if(!el) return;
+  const html = outPhoneHTML();
+  const hadFocus = el.contains(document.activeElement);
+  el.innerHTML = html;
+  if(hadFocus){ const b = el.querySelector('button:not(:disabled)'); if(b) b.focus(); }
+}
+function saveOutReminder(){
+  if(denyManage()) return;
+  const checked = id => !!(document.getElementById(id)||{}).checked;
+  const hours = Number(fv('out-hours')), quietOn = checked('out-quiet-on'), start = fv('out-quiet-start'), end = fv('out-quiet-end');
+  if(!Number.isInteger(hours) || hours < 1 || hours > 48){ showToast('Enter a whole number of hours from 1 to 48'); return; }
+  if(quietOn && (!start || !end)){ showToast('Set both quiet hours times'); return; }
+  if(quietOn && start === end){ showToast('Quiet hours need two different times'); return; }
+  data.settings = data.settings || {};
+  Object.assign(data.settings, { outRemOn:checked('out-on'), outRemHours:hours, outQuietOn:quietOn, outQuietStart:start||'22:00', outQuietEnd:end||'07:00', outRemMod:Date.now() });
+  save(false); syncOutState(true);
+  refreshSettingsSection('settings-outrule', outRuleHTML); refreshOutPhone();
+  showToast(!data.settings.outRemOn ? 'Reminder saved. It is off.' : pushDeviceOn() ? 'Reminder saved. It is on.' : 'Reminder saved. This '+pushDeviceWord()+' is not turned on yet.');
 }
 
 // ── Monthly recap email ──
@@ -6419,7 +6662,7 @@ function resyncFromCloud(){
 // overwritten by the next save.
 function adoptOnResume(){ if(demoMode || sharedOwnerUid) return; const adopted = mergeFromLocalStorage(); if(adopted){ render(); } }
 document.addEventListener('visibilitychange', () => {
-  if(document.visibilityState === 'visible'){ adoptOnResume(); resyncFromCloud(); }
+  if(document.visibilityState === 'visible'){ adoptOnResume(); resyncFromCloud(); refreshOutPhone(); }
   // Going to background with unconfirmed changes: fire one last attempt — it often
   // completes in the grace window, and the dirty flag covers it if it doesn't.
   else if(cloudDirty && currentUser && firebaseReady && !demoMode) saveToFirestore();
