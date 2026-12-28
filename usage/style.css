@@ -305,6 +305,23 @@ main {
   color: var(--danger);
 }
 
+/* v0.36.0: marks a reminder whose figure the user set by hand rather than one
+ * learned from finished products. Deliberately neutral grey, not another
+ * severity colour: it says where the number came from, not how urgent it is.
+ * #636b86 on #f9fafc measures 5.05:1 (antislop contrast-check). */
+.reminder-source {
+  display: inline-block;
+  padding: 1px 6px;
+  margin-left: 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-alt);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
 @media (max-width: 720px) {
   .reminder-item {
     grid-template-columns: 1fr auto;
@@ -313,6 +330,10 @@ main {
   .reminder-progress {
     grid-column: 1 / -1;
     margin-top: 2px;
+    /* v0.36.0: the provenance tag makes this line long enough to overflow a
+       narrow phone while nowrap applied. Wrapping keeps the panel clear of a
+       horizontal scrollbar at any width. */
+    white-space: normal;
   }
 }
 
@@ -3399,6 +3420,22 @@ body.is-demo-mode .site-footer { display: none; }
   color: var(--primary);
   font-weight: 500;
 }
+
+/* v0.36.0: the house info affordance on a form label. The explanation is in
+ * its `title`, and repeated in a visible `.field-hint` below the input, because
+ * a title never appears for keyboard or touch users. It is not focusable, so
+ * it needs no tap target of its own. */
+.field-info {
+  display: inline-block;
+  margin-left: 5px;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--text-muted);
+  cursor: help;
+}
+
+/* v0.36.0: new controls meet the 44px touch minimum (the v0.34.0 standard). */
+.field input[name="reminderDays"] { min-height: 44px; }
 
 /* The `<em class="muted">` variant in field labels — used for "(leave blank
  * for inventory)" hint next to "Start date". Overrides the default em color

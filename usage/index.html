@@ -7,7 +7,7 @@
        below and env(safe-area-inset-*) padding in style.css - cover WITHOUT
        those insets is what puts the header under the status bar. -->
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="version" content="0.35.0">
+  <meta name="version" content="0.36.0">
   <!-- v0.17.7: hint that the app is light-themed so browsers don't
        transiently apply dark-mode form-control styling on load. -->
   <meta name="color-scheme" content="light">
@@ -80,7 +80,7 @@
              new" changelog dialog. .has-unread class is toggled by JS to
              show a small primary-blue dot when there's a newer entry
              than the user has previously viewed. -->
-        <button type="button" class="version" id="version" title="What's new — click for the changelog">v0.35.0</button>
+        <button type="button" class="version" id="version" title="What's new — click for the changelog">v0.36.0</button>
       </div>
     </div>
     <nav class="toolbar" id="toolbar" hidden>
@@ -602,6 +602,19 @@
         <label class="field" data-tracked-only>
           <span>End date</span>
           <input name="endDate" type="date">
+        </label>
+
+        <!-- v0.36.0: per-product expected lifespan. The reorder reminder is
+             normally learned from finished products of the same type, which
+             needs 2 of them before it is trusted; a type below that floor could
+             never produce a reminder and the silence read as "nothing is due".
+             The label says "expected lifespan" rather than "remind me in N
+             days" on purpose: the 85% threshold means the nudge arrives early,
+             so a timer-sounding label would be a lie. -->
+        <label class="field" data-tracked-only>
+          <span>Expected lifespan <em class="muted">(days)</em><span class="field-info" title="How long you expect this one to last, in days. It replaces the average lifespan learned from finished products of the same type, so it is the only way to be reminded about something you have not finished twice yet: set 60 for denture tablets that last about two months and the nudge arrives at about 51 days, while there is still time to reorder. Leave it blank to use the average for this type." aria-hidden="true">&#9432;</span></span>
+          <input name="reminderDays" type="number" inputmode="numeric" min="1" step="1" placeholder="e.g. 60" aria-describedby="reminder-days-hint">
+          <small class="field-hint" id="reminder-days-hint">Overrides the average learned for this type, for products with too little history to predict from. You are nudged a little before it runs out, not on the day. Leave blank to use the type average.</small>
         </label>
 
         <label class="field" data-tracked-only>

@@ -1,4 +1,5 @@
-/* Usage Tracker — v0.35.0
+/* Usage Tracker — v0.36.0
+ * v0.36.0: Per-product expected lifespan (`reminderDays`) replaces the learned type average, so a type with too little finished history can still warn.
  * v0.35.0: Save draft - a half-filled Add product form can be kept for later, in its own drafts store, never in `products`.
  * v0.34.0: Add-to-home-screen help that works on every browser - a Settings section plus a dismissible first-visit tip, with real iOS steps.
  * v0.33.0: Edge-to-edge on an iPhone home screen (safe-area insets) + WCAG AA contrast fixes for muted text and the active badge.
@@ -629,7 +630,7 @@ async function ensureChart() {
   return _chartLoadPromise;
 }
 
-const APP_VERSION = '0.35.0';
+const APP_VERSION = '0.36.0';
 
 const LEGACY_PRODUCTS_KEY = 'usage.products.v1';
 const LEGACY_TYPES_KEY = 'usage.customTypes.v1';
@@ -685,7 +686,14 @@ const FIELDS = [
   // standalone reference (no dates, no cost, no stats impact) — purely a
   // remembered product. Shows up in the Favorites view, never in the main
   // table or any aggregate. Cross-referenced with tracked products via UPC.
-  'favorite', 'favoriteRating', 'favoriteWhy'
+  'favorite', 'favoriteRating', 'favoriteWhy',
+  // v0.36.0: expected lifespan in days for THIS product, overriding the mean
+  // learned from finished products of the same type. Exists because the
+  // learned mean needs 2 finished examples before it is trusted, so a type
+  // with less history than that could never produce a reminder at all and the
+  // silence was indistinguishable from "nothing is due". Optional; blank means
+  // "use the type average".
+  'reminderDays'
 ];
 
 const ADD_NEW = '__add_new__';
@@ -925,6 +933,13 @@ const DEMO_PRODUCTS = (() => {
 //   'fix'         → amber          (#d98f2b)
 // An entry can have multiple tags (e.g. ['new', 'improvement']).
 const CHANGELOG = [
+  {
+    version: '0.36.0',
+    date: '2026-12-27',
+    tags: ['new', 'fix'],
+    title: 'Get reminders for things the app has not learned yet',
+    body: 'Reorder reminders are worked out from how long your finished products lasted, so a type needs two finished products before the app can say anything. Until then it stayed silent, which looked exactly like nothing being due. The Add and Edit form now has an Expected lifespan field. Enter 60 and the app treats that product as lasting 60 days, then reminds you at around day 51 so there is time to reorder. Leave it blank to keep using the average for the type. Duplicating a product, continuing a bundle, or looking it up by ASIN brings the number along. Reminders based on your own number are labelled that way, both here and in the email. If you still have a spare of the same type, the app stays quiet as before.',
+  },
   {
     version: '0.35.0',
     date: '2026-11-25',
@@ -1457,6 +1472,21 @@ function daysBetween(startStr, endStr) {
 }
 
 function calcDuration(p) { return daysBetween(p.startDate, p.endDate); }
+
+// v0.36.0: read a product's manual expected lifespan. Returns a positive number
+// of days, or null to mean "no override, use the learned type mean". Blank, 0,
+// negative and non-numeric all return null rather than 0, because a 0-day
+// lifespan would put every product permanently past due. The form stores this
+// as a trimmed string and an import may supply a number, so both have to parse
+// the same way. Byte-for-byte the same function as the worker's
+// parseReminderDays (v0.4.0) — this panel and the email digest must never
+// disagree about which products are due.
+function parseReminderDays(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return n;
+}
 
 function effectiveCost(p) {
   // Pre-tax mode: ignore costWithTax entirely, use the pre-tax cost only.
@@ -4082,7 +4112,12 @@ function openTrendDrillDown(insight) {
  * lifespan of all finished products of the same productType. When the active
  * one is at or past ~85% of that average, surface it. Sorted by progress
  * descending so the most urgent show first; capped at 5 to keep the panel
- * compact. Hides entirely when no products meet the threshold. */
+ * compact. Hides entirely when no products meet the threshold.
+ *
+ * v0.36.0: a product may carry its own `reminderDays`, which replaces that
+ * average for that one product and is the only path that does not require the
+ * type to have 2 finished examples. Everything downstream is untouched, so the
+ * 85% lead time and the on-hand suppression apply identically either way. */
 const REMINDER_THRESHOLD = 0.85;
 const REMINDER_MAX = 5;
 
@@ -4126,7 +4161,13 @@ function computeReorderReminders() {
     if (!isActive(p)) continue;
     const k = p.productType || '';
     if ((onHandByType.get(k) || 0) >= 2) continue; // v0.27.8: suppress only while a spare exists
-    const mean = meanLifespan.get(k);
+    // v0.36.0: a manual reminderDays stands in for the type's learned mean, and
+    // skips the 2-finished requirement above. Deliberately checked AFTER the
+    // on-hand suppression: owning a spare is still a reason to stay quiet, so
+    // the override buys a product a reminder it could not otherwise get, not an
+    // exemption from every rule.
+    const manual = parseReminderDays(p.reminderDays);
+    const mean = manual != null ? manual : meanLifespan.get(k);
     if (mean == null) continue;
     const dur = calcDuration(p);
     if (dur == null) continue;
@@ -4137,7 +4178,9 @@ function computeReorderReminders() {
       currentDays: dur,
       meanDays: Math.round(mean),
       ratio,
-      pastDue: ratio >= 1
+      pastDue: ratio >= 1,
+      // v0.36.0: lets the panel avoid calling a hand-entered figure an average.
+      manualInterval: manual != null
     });
   }
   reminders.sort((a, b) => b.ratio - a.ratio);
@@ -4153,22 +4196,36 @@ function renderReorderReminders() {
     panel.innerHTML = '';
     return;
   }
+  // v0.36.0: where the figure came from has to be visible. "20d of ~60d avg" is
+  // misleading for a product whose type has no finished history and therefore no
+  // average: that 60 is the number the user typed in.
   const items = reminders.map(r => {
     const remaining = r.meanDays - r.currentDays;
+    const pastLabel = r.manualInterval ? 'd over' : 'd past avg';
     const status = r.pastDue
-      ? `<span class="reminder-status reminder-status-past">${Math.abs(remaining)}d past avg</span>`
+      ? `<span class="reminder-status reminder-status-past">${Math.abs(remaining)}${pastLabel}</span>`
       : `<span class="reminder-status">~${remaining}d left</span>`;
+    const basis = r.manualInterval
+      ? `${r.currentDays}d of ${r.meanDays}d expected <span class="reminder-source">your own interval</span>`
+      : `${r.currentDays}d of ~${r.meanDays}d avg`;
     return `<button type="button" class="reminder-item" data-id="${r.product.id}" title="Click to open ${escapeHtml(r.product.productName)}">
       <span class="reminder-name">${escapeHtml(r.product.productName)}</span>
-      <span class="reminder-progress">${r.currentDays}d of ~${r.meanDays}d avg</span>
+      <span class="reminder-progress">${basis}</span>
       ${status}
     </button>`;
   }).join('');
+  // v0.36.0: with only hand-set rows showing there may be no average anywhere,
+  // so the heading must not credit one.
+  const basisLabel = reminders.every(r => r.manualInterval)
+    ? 'Based on the lifespans you set'
+    : reminders.some(r => r.manualInterval)
+      ? 'Based on your past lifespan averages, and the lifespans you set'
+      : 'Based on your past lifespan averages';
   panel.hidden = false;
   panel.innerHTML = `
     <div class="reminders-head">
       <span class="reminders-tag">Reorder soon</span>
-      <span class="reminders-sub">Based on your past lifespan averages</span>
+      <span class="reminders-sub">${basisLabel}</span>
     </div>
     <div class="reminders-list">${items}</div>
   `;
@@ -5258,8 +5315,10 @@ function handleContinueBundle(e) {
   if (!source) return;
   const f = form();
   populateFormSelects(source);
+  // v0.36.0: reminderDays comes along too. The next unit of a pack is the same
+  // product, and dropping the number would put it back to never warning.
   const prefill = ['productName', 'size', 'unit', 'cost', 'costWithTax',
-    'purchaseDate', 'upc', 'bundleSize'];
+    'purchaseDate', 'upc', 'bundleSize', 'reminderDays'];
   for (const key of prefill) {
     const el = f.elements[key];
     if (el) el.value = source[key] ?? '';
@@ -5302,7 +5361,11 @@ function openDuplicateDialog(id) {
     'cost', 'costWithTax',
     'bundleStatus', 'bundleSize',
     'store', 'buyer', 'cardLast4',
-    'upc', 'asin' // v0.28.0: same physical product → same Amazon ASIN
+    'upc', 'asin', // v0.28.0: same physical product → same Amazon ASIN
+    // v0.36.0: re-buying the same thing keeps the interval. Without this the
+    // user would have to retype it on every purchase and the override would
+    // quietly lapse back to the learned mean that could not predict it.
+    'reminderDays'
   ];
   populateFormSelects(source);
   for (const key of carryOver) {
@@ -5358,6 +5421,7 @@ async function handleSubmit(e) {
     data.store = ''; data.buyer = ''; data.cardLast4 = '';
     data.purchaseDate = '';
     data.asin = ''; // v0.28.0 — ASIN is a tracked-purchase field, not for catalog favorites
+    data.reminderDays = ''; // v0.36.0 — a favorite has no lifespan to expect
     // Continue to id assignment + save below (reuses the same path).
     const id = editingId || newId();
     if (!editingId) data.createdAt = new Date().toISOString();
@@ -6760,7 +6824,7 @@ function exportCSV() {
     'cost', 'costWithTax', 'allocatedCost', 'costPerUnit', 'costPerDay',
     'bundleStatus', 'bundleSize', 'bundlePosition',
     'store', 'buyer', 'cardLast4',
-    'purchaseDate', 'upc', 'asin', 'notes'
+    'purchaseDate', 'upc', 'asin', 'reminderDays', 'notes'
   ];
   const rows = products.map(p => cols.map(c => {
     let v;
@@ -6815,7 +6879,7 @@ const IMPORT_COLS = [
   'startDate', 'endDate', 'cost', 'costWithTax',
   'bundleStatus', 'bundleSize', 'bundlePosition',
   'store', 'buyer', 'cardLast4',
-  'purchaseDate', 'upc', 'asin', 'notes'
+  'purchaseDate', 'upc', 'asin', 'reminderDays', 'notes'
 ];
 
 function downloadJSONTemplate() {
@@ -6833,7 +6897,8 @@ function downloadJSONTemplate() {
       unit: 'count | oz | fl oz | lb | g | kg | mL | L | gal | ft | m | pack | roll | sheet | load | serving',
       bundleStatus: 'true if purchased as part of a multi-pack; requires bundleSize and bundlePosition',
       bundleSize: 'total count in the bundle (e.g. 3 for a 3-pack)',
-      bundlePosition: 'which item of the bundle this row is (1..bundleSize)'
+      bundlePosition: 'which item of the bundle this row is (1..bundleSize)',
+      reminderDays: 'optional: how many days you expect this one to last, e.g. 60 for denture tablets. Overrides the average learned from finished products of the same type, and is the only way to get a reminder for a type with less than 2 finished. You are nudged at 85% of it (51 days for 60). Leave blank to use the type average.'
     },
     customTypes: [],
     products: [
@@ -7292,7 +7357,9 @@ function setAsinStatus(text, kind = '') {
 // Catalog-ish fields worth copying from a previous purchase. Deliberately
 // excludes dates, cost and bundle info — those describe a specific purchase,
 // not the product.
-const ASIN_CARRY_FIELDS = ['productType', 'productName', 'brand', 'size', 'unit', 'upc', 'imageUrl'];
+// v0.36.0: reminderDays included for the same reason Duplicate carries it —
+// the expected lifespan belongs to the product, not to one purchase of it.
+const ASIN_CARRY_FIELDS = ['productType', 'productName', 'brand', 'size', 'unit', 'upc', 'imageUrl', 'reminderDays'];
 
 function lookupAsinAndFill() {
   const f = form();
