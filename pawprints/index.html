@@ -89,6 +89,9 @@ input[type="date"]::-webkit-date-and-time-value,input[type="time"]::-webkit-date
 .btn:disabled{opacity:.4;cursor:default}.btn-outline{background:transparent;border-color:var(--accent);color:var(--accent)}
 .btn-primary{background:linear-gradient(135deg,#f4a261,#2dd4bf);border:none;color:#08231f;font-weight:700;font-size:16px;padding:14px 28px;border-radius:12px;width:100%;cursor:pointer;font-family:inherit}
 .btn-google{background:#fff;color:#333;border:1px solid #ddd;padding:10px 18px;border-radius:10px;font-weight:600;font-size:14px;display:inline-flex;align-items:center;gap:10px;cursor:pointer;font-family:inherit}
+.btn-google[aria-disabled="true"]{opacity:.7;cursor:default}
+/* Settings, outing reminder: options that do nothing while the reminder is off */
+.out-dim .input,.out-dim label,.out-dim .out-unit{opacity:.45}.out-dim label{cursor:default !important}
 .btn-sm{padding:6px 14px;border-radius:8px;font-size:12px}.btn-danger{color:var(--danger)}.btn-accent{color:var(--accent)}
 .date-clear{background:none;border:none;color:var(--accent);font-size:11px;padding:4px 0 0;cursor:pointer;display:inline-flex;align-items:center;gap:3px}.date-clear:hover{text-decoration:underline}
 .section-head-row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
@@ -332,7 +335,7 @@ input[type="date"]::-webkit-date-and-time-value,input[type="time"]::-webkit-date
 // ═══════════════════════════════════════════════
 // VERSION
 // ═══════════════════════════════════════════════
-const APP_VERSION = 'v0.101.0';
+const APP_VERSION = 'v0.101.1';
 // Google Analytics 4 measurement ID for PawPrints. Paste the dedicated property's
 // "G-XXXXXXXXXX" id here to turn analytics on; empty = analytics fully off. Tracking is
 // anonymous (anonymize_ip, no personal data) and is skipped entirely in demo mode.
@@ -967,17 +970,45 @@ function updateAuthUI(){
   document.getElementById('btn-signout').classList.toggle('hidden', !cu);
   if(cu){ document.getElementById('user-avatar').src = cu.photoURL||''; document.getElementById('user-name').textContent = cu.displayName||cu.email; }
 }
+// A second signInWithPopup cancels the first, so extra taps are ignored while one is open. Only for 8
+// seconds: on iOS the popup can be closed without Firebase noticing, and the button must not stay stuck.
+const SIGNIN_WAIT_MS = 8000;
+let _signInAt = 0; // when the sign-in in flight started, 0 = none
+function showSignInBusy(on){
+  const b = document.getElementById('btn-signin'); if(!b) return;
+  b.setAttribute('aria-disabled', on ? 'true' : 'false');
+  b.lastChild.textContent = on ? 'Opening Google...' : 'Sign in with Google'; // the text node after the logo
+}
+function signInErrorText(code){
+  switch(code){
+    case 'auth/cancelled-popup-request': return ''; // a newer attempt replaced this one
+    case 'auth/popup-closed-by-user': return 'Sign-in was closed before it finished.';
+    case 'auth/popup-blocked': return 'The Google sign-in window was blocked. Tap Sign in again and allow the pop-up.';
+    case 'auth/network-request-failed': return 'Could not reach Google. Check your connection and try again.';
+    default: return 'Sign-in did not work. Try again.';
+  }
+}
 function signIn(withCalendar, after){
   if(!firebaseReady){ showToast('⚠️ Firebase not ready'); return; }
+  if(_signInAt && Date.now() - _signInAt < SIGNIN_WAIT_MS) return;
   const p = new firebase.auth.GoogleAuthProvider();
   if(withCalendar){ GCAL_SCOPES.split(' ').forEach(s => p.addScope(s)); gcalPersistent = false; }
+  const at = _signInAt = Date.now();
+  const done = () => { if(_signInAt === at){ _signInAt = 0; showSignInBusy(false); } }; // an older attempt never clears a newer one
+  showSignInBusy(true); setTimeout(done, SIGNIN_WAIT_MS);
   firebase.auth().signInWithPopup(p).then(r => {
+    done();
     if(withCalendar && r.credential && r.credential.accessToken){ gcalAccessToken = r.credential.accessToken; }
     showToast('✅ Signed in'+(withCalendar?' — Calendar connected for this session':''));
     render();
     if(withCalendar && gcalAccessToken && data.settings.gcalSyncPending) syncToGoogleCalendar(); // catch up edits saved while disconnected
     if(typeof after === 'function') after();
-  }).catch(e => showToast('⚠️ Sign-in failed: ' + e.message));
+  }).catch(e => {
+    done();
+    const code = (e && e.code) || '', msg = signInErrorText(code);
+    if(code !== 'auth/cancelled-popup-request' && code !== 'auth/popup-closed-by-user') console.warn('sign-in failed:', e);
+    if(msg) showToast(msg);
+  });
 }
 function signOut(){ if(!firebaseReady) return; firebase.auth().signOut(); gcalAccessToken = null; showToast('Signed out'); }
 
@@ -1750,10 +1781,12 @@ function a2hsModal(){
   }
   openModal(intro
     + step(1, 'Open this page in <strong>Safari</strong>. (If you\'re inside another app\'s built-in browser, tap its ⋯ menu and choose "Open in Safari" first.)')
-    + step(2, 'Tap the <strong>Share</strong> button '+shareIcon+' at the bottom of the screen.')
-    + step(3, 'Scroll down the share sheet and tap <strong>Add to Home Screen</strong> '+addIcon+'.')
-    + step(4, 'Tap <strong>Add</strong> in the top-right corner. The 🐾 PawPrints icon appears on your home screen.')
-    + '<p style="font-size:12px;color:var(--text-secondary);margin:4px 0 0">Using Chrome on iPhone? Same steps — its Share button is in the top-right corner.</p>');
+    + step(2, 'Tap <strong>Share</strong> '+shareIcon+'. No Share button? Tap the <strong>⋯</strong> button next to the address first, then <strong>Share</strong>.')
+    + step(3, 'Scroll down and tap '+addIcon+' <strong>Add to Home Screen</strong>.')
+    + step(4, 'Leave <strong>Open as Web App</strong> switched on. If it is off, the icon only opens a browser tab and reminders cannot work. (Before iOS 26 there is no switch.)')
+    + step(5, 'Tap <strong>Add</strong> in the top-right corner.')
+    + step(6, 'Open PawPrints from the new icon and sign in there once. It keeps its own sign-in, separate from Safari.')
+    + '<p style="font-size:12px;color:var(--text-secondary);margin:4px 0 0">Using Chrome on iPhone? Skip step 1. Its Share button is next to the address, and the other steps are the same.</p>');
 }
 function settingsPageHTML(){
   const dogs = data.pets.length, logs = data.logs.length, records = data.vetVisits.length + data.grooming.length + data.illnesses.length + data.meds.length + data.records.length + data.inventory.length + data.contacts.length;
@@ -5719,24 +5752,33 @@ async function pushSelfRepair(){
 // ── Settings card: the shared rule, then this device ──
 function outRuleHTML(){
   const o = outSettings(), can = canManage(), dis = can ? '' : ' disabled';
-  const time = (id, label, v) => '<div style="flex:1 1 120px;min-width:0"><label class="label" for="'+id+'">'+label+'</label><input class="input" type="time" id="'+id+'" value="'+esc(v)+'" style="margin-bottom:0"'+dis+'></div>';
+  const time = (id, label, v) => '<div style="flex:1 1 120px;min-width:0"><label class="label" for="'+id+'">'+label+'</label><input class="input" type="time" id="'+id+'" value="'+esc(v)+'" style="margin-bottom:0"></div>';
+  const note = (t, id) => '<div'+(id ? ' id="'+id+'"' : '')+' style="font-size:12px;color:var(--text-secondary);margin-top:6px;line-height:1.5">'+t+'</div>';
   return '<div class="label" style="margin-top:0">'+svgIcon('restock',16)+' Hasn\'t-been-out reminder'+tip('Watches each dog separately. A walk or a potty trip with a pee or poop restarts that dog\'s clock. A potty trip logged as Nothing does not.')+'</div>'
     + '<p style="font-size:12px;color:var(--text-secondary);margin-bottom:12px;line-height:1.5">Sends a phone notification when a dog has gone too long without a logged outing, in case the dog still needs to go or someone forgot to log it.</p>'
-    + '<label style="display:flex;align-items:center;gap:8px;font-size:14px;margin-bottom:12px;cursor:pointer"><input type="checkbox" id="out-on" '+(o.on?'checked':'')+dis+'> Remind us when a dog hasn\'t been out</label>'
-    + '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:14px;margin-bottom:14px"><label for="out-hours">Remind after</label><input class="input" type="number" inputmode="numeric" min="1" max="48" step="1" id="out-hours" value="'+o.hours+'" style="margin-bottom:0;width:84px"'+dis+'><span>hours with no potty or walk logged</span></div>'
-    + '<div style="display:flex;align-items:center;font-size:14px;margin-bottom:8px"><label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="out-quiet-on" '+(o.quietOn?'checked':'')+dis+'> Quiet hours</label>'+tip('Uses the time zone of the phone or computer that last updated PawPrints.')+'</div>'
-    + '<div style="display:flex;flex-wrap:wrap;gap:12px">'+time('out-quiet-start','From',o.quietStart)+time('out-quiet-end','To',o.quietEnd)+'</div>'
-    + '<p style="font-size:12px;color:var(--text-secondary);margin:6px 0 12px;line-height:1.5">An alert that comes due during quiet hours arrives when they end.</p>'
-    + (can ? '<button class="btn" onclick="saveOutReminder()">Save reminder</button>'
+    + '<label style="display:flex;align-items:center;gap:8px;font-size:14px;margin-bottom:14px;cursor:pointer"><input type="checkbox" id="out-on" '+(o.on?'checked':'')+dis+' onchange="syncOutRuleForm()"> Remind us when a dog hasn\'t been out</label>'
+    + '<fieldset id="out-opts"'+(can && o.on ? '' : ' disabled')+(o.on ? '' : ' class="out-dim"')+' style="border:0;min-width:0">'
+    + '<div style="margin-bottom:14px"><label class="label" for="out-hours">Remind after</label><div style="display:flex;align-items:center;gap:6px"><input class="input" type="number" inputmode="numeric" min="1" max="48" step="1" id="out-hours" value="'+o.hours+'" aria-describedby="out-hours-unit out-hours-note" style="margin-bottom:0;width:84px"><span class="out-unit" id="out-hours-unit" style="font-size:13px;color:var(--text-secondary)">hours</span></div>'
+    + note('Counted from the last potty or walk you logged.', 'out-hours-note')+'</div>'
+    + '<div style="margin-bottom:14px"><div style="display:flex;align-items:center;font-size:14px"><label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="out-quiet-on" '+(o.quietOn?'checked':'')+' onchange="syncOutRuleForm()"> Quiet hours</label>'+tip('Uses the time zone of the phone or computer that last updated PawPrints.')+'</div>'
+    + '<div id="out-quiet-times"'+(o.quietOn ? '' : ' class="hidden"')+' style="margin-top:8px"><div style="display:flex;flex-wrap:wrap;gap:12px">'+time('out-quiet-start','From',o.quietStart)+time('out-quiet-end','To',o.quietEnd)+'</div>'
+    + note('An alert that comes due during quiet hours arrives when they end.')+'</div></div></fieldset>'
+    + (can ? '<button class="btn-primary" style="padding:11px;min-height:44px;font-size:14px" onclick="saveOutReminder()">Save reminder</button>'
            : '<p style="font-size:12px;color:var(--text-secondary);margin:0">Only the owner or someone with full access can change this.</p>');
+}
+// Follows the two checkboxes as they change. Only toggles what is usable, so unsaved values stay put.
+function syncOutRuleForm(){
+  const on = document.getElementById('out-on').checked, opts = document.getElementById('out-opts');
+  opts.disabled = !on; opts.classList.toggle('out-dim', !on);
+  document.getElementById('out-quiet-times').classList.toggle('hidden', !document.getElementById('out-quiet-on').checked);
 }
 function outPhoneHTML(){
   const w = pushDeviceWord(), on = outSettings().on, busy = _pushBusy ? ' disabled' : '';
   const muted = t => '<p style="font-size:12px;color:var(--text-secondary);margin:0;line-height:1.5">'+t+'</p>';
   const head = '<div class="label" style="margin-top:0">This '+w+'</div>';
   const missing = on ? '<p style="font-size:13px;font-weight:600;color:var(--warning);margin-bottom:8px;line-height:1.5">The reminder is on, but this '+w+' will not get it yet.</p>' : '';
-  if(isIOS() && !isStandalone()) return head + missing + muted('On iPhone and iPad, reminders only work from the Home Screen app (iOS 16.4 or later). Add PawPrints to your Home Screen, open it from the new icon, then turn reminders on there.')
-    + '<button class="btn" style="margin-top:10px" onclick="a2hsModal()">Add to Home Screen</button>';
+  if(isIOS() && !isStandalone()) return head + missing + muted('On iPhone and iPad, reminders only work from the Home Screen app (iOS 16.4 or later). Add PawPrints with "Open as Web App" left on, open it from the new icon, sign in there, then turn reminders on.')
+    + '<button class="btn" style="margin-top:14px;width:100%;justify-content:center" onclick="a2hsModal()">Add to Home Screen</button>';
   if(!pushSupported()) return head + muted(isIOS() ? 'Reminders need iOS 16.4 or later. Update in the Settings app under General, Software Update.' : 'This browser cannot show reminders.');
   if(!_pushCfgLoading && (!_pushCfg || (!_pushCfg.ready && Date.now() - _pushCfgAt > 60000))) loadPushConfig(true);
   if(!_pushCfg) return head + muted('Checking whether reminders are available...');
@@ -5744,7 +5786,7 @@ function outPhoneHTML(){
   if(Notification.permission === 'denied') return head + missing + muted(isIOS()
     ? 'Notifications are blocked for PawPrints. To undo that, open the Settings app, tap Notifications, tap PawPrints, and turn on Allow Notifications. Then come back here.'
     : 'Notifications are blocked for PawPrints. To undo that, open this site\'s settings from the icon beside the web address, set Notifications to Allow, then reload the page.');
-  if(!pushDeviceOn()) return head + missing + '<button class="btn-primary" style="max-width:300px" onclick="enablePush()"'+busy+'>'+(_pushBusy ? 'Turning on...' : 'Turn on for this '+w)+'</button>'
+  if(!pushDeviceOn()) return head + missing + '<button class="btn-primary" style="padding:11px;min-height:44px;font-size:14px" onclick="enablePush()"'+busy+'>'+(_pushBusy ? 'Turning on...' : 'Turn on for this '+w)+'</button>'
     + '<div style="margin-top:8px">'+muted('Each phone is turned on separately.')+'</div>';
   return head + '<div style="display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;color:var(--success);margin-bottom:10px">'+svgIcon('restock',18)+' On for this '+w+'</div>'
     + (on ? '' : '<p style="font-size:13px;color:var(--warning);margin-bottom:10px;line-height:1.5">Nothing will be sent until the reminder is switched on above.</p>')
