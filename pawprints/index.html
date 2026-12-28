@@ -86,6 +86,7 @@ input[type="date"]::-webkit-date-and-time-value,input[type="time"]::-webkit-date
 .content{padding:20px;max-width:860px;margin:0 auto}
 .card{background:var(--bg-card);border-radius:16px;padding:22px;border:1px solid var(--border);margin-bottom:12px}
 .btn{padding:8px 16px;border-radius:10px;border:1px solid var(--border);background:var(--bg-tertiary);color:var(--text-primary);font-size:13px;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:6px;transition:opacity .2s}
+.hdr-ico{width:52px;min-height:35px;padding:0;justify-content:center}.hdr-ico .msi{width:22px;height:22px}
 .btn:disabled{opacity:.4;cursor:default}.btn-outline{background:transparent;border-color:var(--accent);color:var(--accent)}
 .btn-primary{background:linear-gradient(135deg,#f4a261,#2dd4bf);border:none;color:#08231f;font-weight:700;font-size:16px;padding:14px 28px;border-radius:12px;width:100%;cursor:pointer;font-family:inherit}
 .btn-google{background:#fff;color:#333;border:1px solid #ddd;padding:10px 18px;border-radius:10px;font-weight:600;font-size:14px;display:inline-flex;align-items:center;gap:10px;cursor:pointer;font-family:inherit}
@@ -287,9 +288,9 @@ input[type="date"]::-webkit-date-and-time-value,input[type="time"]::-webkit-date
     <button class="btn weather-pill hidden" id="reminders-pill" onclick="toggleRemindersPanel(event)" title="Reminders" aria-label="Reminders"></button>
     <button class="btn weather-pill hidden" id="weather-pill" onclick="toggleWeatherPanel(event)" title="Weather" aria-label="Current weather"></button>
     <select id="pet-select" class="pet-select hidden" onchange="onPetSelect(this.value)"></select>
-    <button class="btn" onclick="searchModal()" title="Search everything — logs, care records, supplies, journal, contacts" aria-label="Search">🔍</button>
-    <button class="btn" id="theme-toggle" onclick="toggleTheme()" title="Toggle light / dark mode" aria-label="Toggle light or dark mode">🌙</button>
-    <button class="btn" onclick="settingsModal()" title="Settings, backup &amp; export" aria-label="Settings, backup and export">⚙️</button>
+    <button class="btn hdr-ico" data-icon="search" onclick="searchModal()" title="Search" aria-label="Search"></button>
+    <button class="btn hdr-ico" id="theme-toggle" data-icon="contrast" onclick="toggleTheme()" title="Switch to light theme" aria-label="Switch to light theme"></button>
+    <button class="btn hdr-ico" data-icon="settings" onclick="settingsModal()" title="Settings" aria-label="Settings"></button>
     <input type="file" id="import-file" accept=".json" onchange="importJSON(event)" style="display:none">
   </div>
 </div>
@@ -335,14 +336,14 @@ input[type="date"]::-webkit-date-and-time-value,input[type="time"]::-webkit-date
 // ═══════════════════════════════════════════════
 // VERSION
 // ═══════════════════════════════════════════════
-const APP_VERSION = 'v0.101.1';
+const APP_VERSION = 'v0.101.2';
 // Google Analytics 4 measurement ID for PawPrints. Paste the dedicated property's
 // "G-XXXXXXXXXX" id here to turn analytics on; empty = analytics fully off. Tracking is
 // anonymous (anonymize_ip, no personal data) and is skipped entirely in demo mode.
 const GA_ID = 'G-5R71TRBEQW';
 
 // Material Symbols (Outlined) icons, reproduced as inline SVG (no font dependency, offline,
-// themeable via currentColor). Used for the 7 nav tabs + 4 quick-log buttons.
+// themeable via currentColor). Used for the header, nav tabs, quick-log buttons and more.
 const ICONS = {
   today:    { vb:'0 -960 960 960', d:'M579-381q41-41 41-99t-41-99q-41-41-99-41t-99 41q-41 41-41 99t41 99q41 41 99 41t99-41Zm-240.5 42.5Q280-397 280-480t58.5-141.5Q397-680 480-680t141.5 58.5Q680-563 680-480t-58.5 141.5Q563-280 480-280t-141.5-58.5ZM200-450H40v-60h160v60Zm720 0H760v-60h160v60ZM450-760v-160h60v160h-60Zm0 720v-160h60v160h-60ZM262-658l-100-97 43-44 96 100-39 41Zm494 496-98-100 41-41 99 98-42 43Zm-99-537 98-99 44 42-99 98-43-41ZM162-205l99-98 42 42-98 99-43-43Zm318-275Z' },
   log:      { vb:'0 -960 960 960', d:'M180-120q-24.75 0-42.37-17.63Q120-155.25 120-180v-600q0-24.75 17.63-42.38Q155.25-840 180-840h205q5-35 32-57.5t63-22.5q36 0 63 22.5t32 57.5h205q24.75 0 42.38 17.62Q840-804.75 840-780v600q0 24.75-17.62 42.37Q804.75-120 780-120H180Zm0-60h600v-600H180v600Zm100-100h273v-60H280v60Zm0-170h400v-60H280v60Zm0-170h400v-60H280v60Zm224.5-187.5Q515-818 515-832t-10.5-24.5Q494-867 480-867t-24.5 10.5Q445-846 445-832t10.5 24.5Q466-797 480-797t24.5-10.5ZM180-180v-600 600Z' },
@@ -375,6 +376,9 @@ const ICONS = {
   mail:{ vb:'0 -960 960 960', d:'M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h640q33 0 56.5 23.5T880-720v480q0 33-23.5 56.5T800-160H160Zm320-280L160-640v400h640v-400L480-440Zm0-80 320-200H160l320 200ZM160-640v-80 400-320Z' },
   call:{ vb:'0 -960 960 960', d:'M795-120q-116 0-236.5-56T335-335Q232-438 176-558.5T120-795q0-19.29 12.86-32.14Q145.71-840 165-840h140q14 0 24 10t14 25l26.93 125.64Q372-665 369.5-653.5t-10.73 19.73L259-533q26 44 55 82t64 72q37 38 78 69.5t86 55.5l95-98q10-11 23.15-15 13.15-4 25.85-2l119 26q15 4 25 16.04 10 12.05 10 26.96v135q0 19.29-12.86 32.14Q814.29-120 795-120ZM229-588l81-82-23-110H180q2 42 13.5 88.5T229-588Zm369 363q41 19 89 31t93 14v-107l-103-21-79 83ZM229-588Zm369 363Z' },
   share:{ vb:'0 -960 960 960', d:'M686-80q-47.5 0-80.75-33.25T572-194q0-8 5-34L278-403q-16.28 17.34-37.64 27.17Q219-366 194-366q-47.5 0-80.75-33T80-480q0-48 33.25-81T194-594q24 0 45 9.3 21 9.29 37 25.7l301-173q-2-8-3.5-16.5T572-766q0-47.5 33.25-80.75T686-880q47.5 0 80.75 33.25T800-766q0 47.5-33.25 80.75T686-652q-23.27 0-43.64-9Q622-670 606-685L302-516q3 8 4.5 17.5t1.5 18q0 8.5-1 16t-3 15.5l303 173q16-15 36.09-23.5 20.1-8.5 43.07-8.5Q734-308 767-274.75T800-194q0 47.5-33.25 80.75T686-80Zm.04-60q22.96 0 38.46-15.54 15.5-15.53 15.5-38.5 0-22.96-15.54-38.46-15.53-15.5-38.5-15.5-22.96 0-38.46 15.54-15.5 15.53-15.5 38.5 0 22.96 15.54 38.46 15.53 15.5 38.5 15.5Zm-492-286q22.96 0 38.46-15.54 15.5-15.53 15.5-38.5 0-22.96-15.54-38.46-15.53-15.5-38.5-15.5-22.96 0-38.46 15.54-15.5 15.53-15.5 38.5 0 22.96 15.54 38.46 15.53 15.5 38.5 15.5ZM724.5-727.54q15.5-15.53 15.5-38.5 0-22.96-15.54-38.46-15.53-15.5-38.5-15.5-22.96 0-38.46 15.54-15.5 15.53-15.5 38.5 0 22.96 15.54 38.46 15.53 15.5 38.5 15.5 22.96 0 38.46-15.54ZM686-194ZM194-480Zm492-286Z' },
+  search:{ vb:'0 -960 960 960', d:'M796-121 533-384q-30 26-69.96 40.5Q423.08-329 378-329q-108.16 0-183.08-75Q120-479 120-585t75-181q75-75 181.5-75t181 75Q632-691 632-584.85 632-542 618-502q-14 40-42 75l264 262-44 44ZM377-389q81.25 0 138.13-57.5Q572-504 572-585t-56.87-138.5Q458.25-781 377-781q-82.08 0-139.54 57.5Q180-666 180-585t57.46 138.5Q294.92-389 377-389Z' },
+  settings:{ vb:'0 -960 960 960', d:'m388-80-20-126q-19-7-40-19t-37-25l-118 54-93-164 108-79q-2-9-2.5-20.5T185-480q0-9 .5-20.5T188-521L80-600l93-164 118 54q16-13 37-25t40-18l20-127h184l20 126q19 7 40.5 18.5T669-710l118-54 93 164-108 77q2 10 2.5 21.5t.5 21.5q0 10-.5 21t-2.5 21l108 78-93 164-118-54q-16 13-36.5 25.5T592-206L572-80H388Zm48-60h88l14-112q33-8 62.5-25t53.5-41l106 46 40-72-94-69q4-17 6.5-33.5T715-480q0-17-2-33.5t-7-33.5l94-69-40-72-106 46q-23-26-52-43.5T538-708l-14-112h-88l-14 112q-34 7-63.5 24T306-642l-106-46-40 72 94 69q-4 17-6.5 33.5T245-480q0 17 2.5 33.5T254-413l-94 69 40 72 106-46q24 24 53.5 41t62.5 25l14 112Zm44-210q54 0 92-38t38-92q0-54-38-92t-92-38q-54 0-92 38t-38 92q0 54 38 92t92 38Zm0-130Z' },
+  contrast:{ vb:'0 -960 960 960', d:'M480-80q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm20-60q137-10 228.5-106T820-480q0-138-91.5-234T500-820v680Z' },
 };
 const EMOJI_ICON = { '💊':'meds','🏥':'vet','✂️':'groom','🤒':'illness','🛒':'supplies','📅':'calendar','📌':'followups','🍖':'fed','🦮':'walk','🚪':'potty','⚖️':'weight','📝':'log','📋':'records' };
 // Reminder/event types → the icon shown on the calendar & Upcoming list.
@@ -1791,7 +1795,7 @@ function a2hsModal(){
 function settingsPageHTML(){
   const dogs = data.pets.length, logs = data.logs.length, records = data.vetVisits.length + data.grooming.length + data.illnesses.length + data.meds.length + data.records.length + data.inventory.length + data.contacts.length;
   return '<div style="display:flex;align-items:center;gap:10px;margin-bottom:16px"><button class="btn btn-sm" onclick="switchView(settingsReturnView)">← Back</button><h2 style="font-size:20px;font-weight:700;margin:0">⚙️ Settings &amp; Data</h2></div>'
-    + '<div class="card"><div class="label" style="margin-top:0">Appearance</div><button class="btn" onclick="toggleTheme();settingsModal()">'+(currentTheme()==='light'?'☀️ Light mode — switch to dark':'🌙 Dark mode — switch to light')+'</button></div>'
+    + '<div class="card"><div class="label" style="margin-top:0">Appearance</div><button class="btn" onclick="toggleTheme();settingsModal()">'+svgIcon('contrast',18)+' <span id="theme-row-label">'+themeToggleLabel()+'</span></button></div>'
     + ((isIOS() || isAndroid()) && !isStandalone() ? '<div class="card"><div class="label" style="margin-top:0">App on your phone</div>'+(isAndroid() && deferredInstall ? '<button class="btn" onclick="installApp()">📲 Install app</button>' : '<button class="btn" onclick="a2hsModal()">📲 Add to Home Screen</button>')+'<p style="font-size:11px;color:var(--text-secondary);margin-top:8px;margin-bottom:0">Puts a PawPrints icon on your home screen that opens full-screen like an app.</p></div>' : '')
     + '<div class="card"><div class="label" style="margin-top:0">Backup &amp; export</div>'
       + '<p style="font-size:12px;color:var(--text-secondary);margin-bottom:12px;line-height:1.5">Your backup is one file containing <strong>everything</strong> — '+dogs+' dog'+(dogs===1?'':'s')+', '+logs+' activity log'+(logs===1?'':'s')+', and '+records+' care record'+(records===1?'':'s')+' (vet, grooming, meds, records, illness, supplies, contacts) plus photos &amp; settings.</p>'
@@ -4510,9 +4514,11 @@ function onPetSelect(v){ if(v === '__add'){ petModal(); updateHeader(); return; 
 
 // ── THEME (light / dark) ──
 function currentTheme(){ return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark'; }
+function themeToggleLabel(){ return 'Switch to '+(currentTheme()==='light'?'dark':'light')+' theme'; }
 function applyTheme(t){
   document.documentElement.setAttribute('data-theme', t);
-  const btn = document.getElementById('theme-toggle'); if(btn) btn.textContent = t === 'light' ? '☀️' : '🌙';
+  const btn = document.getElementById('theme-toggle'); if(btn){ btn.title = themeToggleLabel(); btn.setAttribute('aria-label', btn.title); }
+  const row = document.getElementById('theme-row-label'); if(row) row.textContent = themeToggleLabel();
   const meta = document.querySelector('meta[name="theme-color"]'); if(meta) meta.setAttribute('content', t === 'light' ? '#ffffff' : '#0d1117');
   if(weightChart){ try { weightChart.destroy(); } catch(e){} weightChart = null; maybeDrawWeightChart(); }
   if(trendsChart){ try { trendsChart.destroy(); } catch(e){} trendsChart = null; drawTrendChart(); }
@@ -5777,7 +5783,7 @@ function outPhoneHTML(){
   const muted = t => '<p style="font-size:12px;color:var(--text-secondary);margin:0;line-height:1.5">'+t+'</p>';
   const head = '<div class="label" style="margin-top:0">This '+w+'</div>';
   const missing = on ? '<p style="font-size:13px;font-weight:600;color:var(--warning);margin-bottom:8px;line-height:1.5">The reminder is on, but this '+w+' will not get it yet.</p>' : '';
-  if(isIOS() && !isStandalone()) return head + missing + muted('On iPhone and iPad, reminders only work from the Home Screen app (iOS 16.4 or later). Add PawPrints with "Open as Web App" left on, open it from the new icon, sign in there, then turn reminders on.')
+  if(isIOS() && !isStandalone()) return head + missing + muted('On iPhone and iPad, reminders only work from the Home Screen app (iOS 16.4 or later). Add PawPrints with "Open as Web App" left on, open it from the new icon, sign in there, then turn reminders on. A Send test notification button appears there once it is on.')
     + '<button class="btn" style="margin-top:14px;width:100%;justify-content:center" onclick="a2hsModal()">Add to Home Screen</button>';
   if(!pushSupported()) return head + muted(isIOS() ? 'Reminders need iOS 16.4 or later. Update in the Settings app under General, Software Update.' : 'This browser cannot show reminders.');
   if(!_pushCfgLoading && (!_pushCfg || (!_pushCfg.ready && Date.now() - _pushCfgAt > 60000))) loadPushConfig(true);
@@ -5787,7 +5793,7 @@ function outPhoneHTML(){
     ? 'Notifications are blocked for PawPrints. To undo that, open the Settings app, tap Notifications, tap PawPrints, and turn on Allow Notifications. Then come back here.'
     : 'Notifications are blocked for PawPrints. To undo that, open this site\'s settings from the icon beside the web address, set Notifications to Allow, then reload the page.');
   if(!pushDeviceOn()) return head + missing + '<button class="btn-primary" style="padding:11px;min-height:44px;font-size:14px" onclick="enablePush()"'+busy+'>'+(_pushBusy ? 'Turning on...' : 'Turn on for this '+w)+'</button>'
-    + '<div style="margin-top:8px">'+muted('Each phone is turned on separately.')+'</div>';
+    + '<div style="margin-top:8px">'+muted('Each phone is turned on separately. Once it is on, a Send test notification button appears here.')+'</div>';
   return head + '<div style="display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;color:var(--success);margin-bottom:10px">'+svgIcon('restock',18)+' On for this '+w+'</div>'
     + (on ? '' : '<p style="font-size:13px;color:var(--warning);margin-bottom:10px;line-height:1.5">Nothing will be sent until the reminder is switched on above.</p>')
     + '<div style="display:flex;flex-wrap:wrap;gap:8px"><button class="btn" style="flex:1 1 auto;justify-content:center" onclick="sendTestPush()"'+busy+'>Send test notification</button>'
@@ -6668,6 +6674,7 @@ function exitDemo(){
 document.getElementById('app-version').textContent = APP_VERSION;
 document.getElementById('app-version-footer').textContent = APP_VERSION;
 document.querySelectorAll('#nav button').forEach(b => { const s = b.querySelector('.nav-icon'); if(s) s.innerHTML = svgIcon(b.dataset.view); });
+document.querySelectorAll('.hdr-ico').forEach(b => { b.innerHTML = svgIcon(b.dataset.icon); });
 document.title = 'PawPrints ' + APP_VERSION + ' — Feed · Walk · Care';
 loadLocal();
 applyTheme(localStorage.getItem('pawprints_theme') || (data.settings && data.settings.theme) || currentTheme());
