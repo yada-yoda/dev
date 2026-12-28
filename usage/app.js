@@ -1,4 +1,5 @@
-/* Usage Tracker — v0.36.0
+/* Usage Tracker — v0.36.1
+ * v0.36.1: Two open units running low remind again (undoes v0.27.8), readable iPhone status bar, home-screen help on phones and tablets only, darker control outlines, 44px card buttons.
  * v0.36.0: Per-product expected lifespan (`reminderDays`) replaces the learned type average, so a type with too little finished history can still warn.
  * v0.35.0: Save draft - a half-filled Add product form can be kept for later, in its own drafts store, never in `products`.
  * v0.34.0: Add-to-home-screen help that works on every browser - a Settings section plus a dismissible first-visit tip, with real iOS steps.
@@ -630,7 +631,7 @@ async function ensureChart() {
   return _chartLoadPromise;
 }
 
-const APP_VERSION = '0.36.0';
+const APP_VERSION = '0.36.1';
 
 const LEGACY_PRODUCTS_KEY = 'usage.products.v1';
 const LEGACY_TYPES_KEY = 'usage.customTypes.v1';
@@ -933,6 +934,13 @@ const DEMO_PRODUCTS = (() => {
 //   'fix'         → amber          (#d98f2b)
 // An entry can have multiple tags (e.g. ['new', 'improvement']).
 const CHANGELOG = [
+  {
+    version: '0.36.1',
+    date: '2026-12-28',
+    tags: ['fix', 'improvement'],
+    title: 'Easier to see, easier to tap, and a reminder that went missing',
+    body: 'Field outlines are darker, and the buttons on phone cards are bigger. If you have two of the same thing open and both are running low, you get a reminder again. An August update stopped that by mistake, and its note further down this list described the change wrongly. An unopened spare still keeps the app quiet. When you open the app from an iPhone home screen, the clock and battery now sit on a blue strip so you can read them. Home screen tips no longer show on computers, and the iPhone steps match current versions of iOS.',
+  },
   {
     version: '0.36.0',
     date: '2026-12-27',
@@ -2725,6 +2733,13 @@ function renderTable() {
 // Reuses the .name-link / .edit-btn / .delete-btn classes so the existing
 // table-wrap event delegation in attachTableHandlers picks up clicks here too.
 function renderMobileCard(p) {
+  // v0.36.1: History moves to the bottom row when Start or Finish is showing,
+  // so both rows stay full (see .mc-actions). Ordered here rather than with CSS
+  // `order`, so keyboard and screen-reader order match what is on screen.
+  const hasStep = isInventory(p) || isActive(p);
+  const historyBtn = priceHistoryCount(p.upc) >= 2
+    ? `<button type="button" class="history-btn" data-id="${p.id}" title="Price history for this UPC">History</button>`
+    : '';
   const startLabel = p.startDate ? formatDate(p.startDate) : 'inventory';
   let endLabel;
   if (p.endDate) endLabel = `<span class="badge badge-finished">${formatDate(p.endDate)}</span>`;
@@ -2816,9 +2831,10 @@ function renderMobileCard(p) {
         ${isInventory(p) ? `<button type="button" class="start-btn start-btn-primary" data-id="${p.id}" title="Start using this product">Start</button>` : ''}
         ${isActive(p) ? `<button type="button" class="finish-btn finish-btn-primary" data-id="${p.id}" title="Mark as finished">Finish</button>` : ''}
         <button type="button" class="duplicate-btn" data-id="${p.id}">Duplicate</button>
-        ${priceHistoryCount(p.upc) >= 2 ? `<button type="button" class="history-btn" data-id="${p.id}" title="Price history for this UPC">History</button>` : ''}
-        <button type="button" class="share-btn" data-id="${p.id}" title="Share link or export PNG">Share</button>
+        ${hasStep ? '' : historyBtn}
         <button type="button" class="delete-btn" data-id="${p.id}">Delete</button>
+        ${hasStep ? historyBtn : ''}
+        <button type="button" class="share-btn" data-id="${p.id}" title="Share link or export PNG">Share</button>
       </div>
     </div>
   `;
@@ -4117,7 +4133,7 @@ function openTrendDrillDown(insight) {
  * v0.36.0: a product may carry its own `reminderDays`, which replaces that
  * average for that one product and is the only path that does not require the
  * type to have 2 finished examples. Everything downstream is untouched, so the
- * 85% lead time and the on-hand suppression apply identically either way. */
+ * 85% lead time and the unopened-spare rule apply identically either way. */
 const REMINDER_THRESHOLD = 0.85;
 const REMINDER_MAX = 5;
 
@@ -4141,29 +4157,25 @@ function computeReorderReminders() {
     meanLifespan.set(k, mean);
   }
 
-  // v0.27.8: suppress a reorder reminder only while there's a spare beyond the
-  // unit running low — i.e. 2+ on-hand units of the type (active + inventory;
-  // finished don't count). Once you're down to your last unit (on-hand == 1),
-  // the reminder fires so you know to restock before you're empty. Refines
-  // v0.27.3, which suppressed whenever ANY inventory of the type existed and so
-  // permanently silenced every type the user keeps a rolling backup of. Mirrors
-  // the worker's computeReminders (v0.3.3) so the in-app panel and the email
-  // digest surface the same set.
-  const onHandByType = new Map();
+  // v0.36.1: a spare is an UNOPENED unit of the type, and having one keeps the
+  // reminder quiet. This is the v0.27.3 rule again. v0.27.8 counted open units
+  // as spares too (2+ on hand = quiet). For one open unit that gave exactly the
+  // same answer as before, so it never brought a reminder back; all it did was
+  // silence two open units that were both running out. Mirrors the worker's
+  // computeReminders (v0.4.1) so the panel and the email surface the same set.
+  const typesWithSpare = new Set();
   for (const p of products) {
-    if ((isActive(p) || isInventory(p)) && p.productType) {
-      onHandByType.set(p.productType, (onHandByType.get(p.productType) || 0) + 1);
-    }
+    if (isInventory(p) && p.productType) typesWithSpare.add(p.productType);
   }
 
   const reminders = [];
   for (const p of products) {
     if (!isActive(p)) continue;
     const k = p.productType || '';
-    if ((onHandByType.get(k) || 0) >= 2) continue; // v0.27.8: suppress only while a spare exists
+    if (typesWithSpare.has(k)) continue; // v0.36.1: an unopened spare exists
     // v0.36.0: a manual reminderDays stands in for the type's learned mean, and
     // skips the 2-finished requirement above. Deliberately checked AFTER the
-    // on-hand suppression: owning a spare is still a reason to stay quiet, so
+    // spare check: owning a spare is still a reason to stay quiet, so
     // the override buys a product a reminder it could not otherwise get, not an
     // exemption from every rule.
     const manual = parseReminderDays(p.reminderDays);
@@ -8013,7 +8025,11 @@ let _deferredInstallPrompt = null;
  *   installed -> confirm, offer nothing
  *   prompt    -> a real button that triggers the native install
  *   ios       -> the Share -> Add to Home Screen steps
- *   manual    -> generic browser-menu wording (desktop Chrome/Edge, Firefox)
+ *   manual    -> generic browser-menu wording (Android Firefox, Samsung)
+ *
+ * v0.36.1: phones and tablets only. Desktop Chrome and Edge also fire
+ * `beforeinstallprompt`, so that event is not proof of a phone: the device is
+ * checked first, and on a computer nothing about the home screen is shown.
  */
 
 const INSTALL_HINT_DISMISS_KEY = 'usage.installHintDismissed.v1';
@@ -8031,6 +8047,14 @@ function isIosLike() {
   const ua = navigator.userAgent || '';
   if (/iPad|iPhone|iPod/.test(ua)) return true;
   return navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1;
+}
+
+// v0.36.1: gate for every home-screen surface. `pointer: coarse` is the PRIMARY
+// pointer, so a touchscreen laptop with a trackpad does not count, and neither
+// does a narrow desktop window.
+function isPhoneOrTablet() {
+  if (isIosLike() || /Android/i.test(navigator.userAgent || '')) return true;
+  try { return window.matchMedia('(pointer: coarse)').matches; } catch { return false; }
 }
 
 function installSituation() {
@@ -8060,21 +8084,21 @@ function installHelpContent(situation, compact) {
   if (situation === 'ios') {
     const lead = compact
       ? '<p class="install-note">On iPhone or iPad:</p>'
-      : '<p class="install-note">Safari can\'t install it for you, so iOS needs three taps:</p>';
+      : '<p class="install-note">On iPhone and iPad you add it yourself, in three taps:</p>';
     return {
       html: lead
         + '<ol class="install-steps">'
-        + '<li>Tap the Share button ' + IOS_SHARE_SVG + ' at the bottom of Safari.</li>'
+        + '<li>Tap Share ' + IOS_SHARE_SVG + '. If you can\'t see it, tap the three dots first.</li>'
         + '<li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>'
         + '<li>Tap <strong>Add</strong>.</li>'
         + '</ol>'
-        + '<p class="install-note install-note-quiet">Has to be Safari. Chrome and Firefox on iOS can\'t add to the home screen.</p>',
+        + '<p class="install-note install-note-quiet">Not using Safari? Most iPhone browsers have this under their own Share button.</p>',
       needsButton: false
     };
   }
   return {
     html: '<p class="install-note">Open your browser\'s menu and look for <strong>Install app</strong> or <strong>Add to Home screen</strong>.</p>'
-        + '<p class="install-note install-note-quiet">On Android that\'s the three-dot menu in Chrome. On desktop Chrome or Edge it\'s the install icon in the address bar.</p>',
+        + '<p class="install-note install-note-quiet">In Chrome on Android, that\'s the three-dot menu.</p>',
     needsButton: false
   };
 }
@@ -8083,6 +8107,9 @@ function installHelpContent(situation, compact) {
 // and again if beforeinstallprompt arrives late (it can fire after first paint).
 function renderInstallHelp() {
   const situation = installSituation();
+  const phone = isPhoneOrTablet();
+  const section = document.getElementById('settings-install-section');
+  if (section) section.hidden = !phone;
 
   const settingsHost = document.getElementById('settings-install-body');
   if (settingsHost) {
@@ -8099,7 +8126,7 @@ function renderInstallHelp() {
     let dismissed = false;
     try { dismissed = localStorage.getItem(INSTALL_HINT_DISMISS_KEY) === '1'; } catch {}
     // Nothing to offer an installed user, and never re-nag a dismissal.
-    if (situation === 'installed' || dismissed) {
+    if (!phone || situation === 'installed' || dismissed) {
       hint.hidden = true;
     } else {
       const { html, needsButton } = installHelpContent(situation, true);
@@ -8126,7 +8153,7 @@ function applyInstallButtonVisibility() {
   // Chrome / Android / Edge; navigator.standalone catches iOS Safari.
   const standalone = window.matchMedia('(display-mode: standalone)').matches
     || window.navigator.standalone === true;
-  const show = !!_deferredInstallPrompt && !standalone;
+  const show = !!_deferredInstallPrompt && !standalone && isPhoneOrTablet();
   btn.hidden = !show;
   // v0.34.0: the prompt can arrive after first paint, which changes what the
   // Settings section and the auth-gate hint should say.

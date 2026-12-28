@@ -3,6 +3,14 @@
   --surface: #ffffff;
   --surface-alt: #f9fafc;
   --border: #e3e7ef;
+  /* v0.36.1: outline for a control that is an empty box until it is used
+     (inputs, selects, switches in the off state). --border is 1.24:1 on white,
+     under the 3:1 WCAG 1.4.11 asks for there. #858ea2 measures 3.29 / 3.15 /
+     3.06 on surface / surface-alt / bg. Anything carrying its own label, and
+     all decoration, stays on --border so the page does not become a grid of
+     boxes. */
+  --border-control: #858ea2;
+  --border-control-hover: #6b748c;
   --text: #1a2238;
   /* v0.33.0: darkened from #6b7390, which measured 4.37:1 on --bg and 4.49:1
      on --surface-alt - both below the 4.5:1 WCAG AA floor for normal text.
@@ -38,6 +46,25 @@ html, body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   font-size: 14px;
   line-height: 1.5;
+}
+
+/* v0.36.1: backing for the iPhone status bar in the home-screen app. Under
+ * black-translucent iOS draws the clock and battery in white and lets the page
+ * show through, so they vanished against the white header. #ffffff on --primary
+ * measures 5.6:1. The height is the safe-area inset, which is 0 wherever the
+ * system keeps the page clear of the status bar, so nothing shows there. */
+@media (display-mode: standalone) {
+  body::before {
+    content: "";
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: env(safe-area-inset-top, 0px);
+    background: var(--primary);
+    z-index: 1000;
+    pointer-events: none;
+  }
 }
 
 /* Header */
@@ -149,7 +176,7 @@ html, body {
   transition: background 0.15s, border-color 0.15s, transform 0.05s;
 }
 
-.btn:hover { background: var(--surface-alt); border-color: #c9d0de; }
+.btn:hover { background: var(--surface-alt); border-color: var(--border-control); }
 .btn:active { transform: translateY(1px); }
 
 .btn-primary {
@@ -767,7 +794,7 @@ main {
 }
 #currency-select {
   padding: 5px 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   border-radius: 6px;
   background: var(--surface);
   color: var(--text);
@@ -833,7 +860,7 @@ main {
   position: relative;
   width: 36px;
   height: 20px;
-  background: var(--border);
+  background: var(--border-control);
   border-radius: 999px;
   transition: background 0.15s;
   flex-shrink: 0;
@@ -959,7 +986,7 @@ body.cols-hide-notes .products tbody td.col-notes { display: none; }
   font-size: 12px;
   font-family: inherit;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   border-radius: 6px;
   color: var(--text);
   cursor: pointer;
@@ -1915,7 +1942,7 @@ button.stat.is-selected:hover {
 }
 .activity-pagesize-wrap select {
   padding: 6px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   border-radius: 6px;
   background: var(--surface);
   font-family: inherit;
@@ -2338,7 +2365,7 @@ dialog::backdrop { background: rgba(20, 30, 60, 0.45); }
 
 .field input, .field select, .field textarea {
   padding: 8px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   border-radius: 6px;
   font-size: 14px;
   font-family: inherit;
@@ -2346,6 +2373,7 @@ dialog::backdrop { background: rgba(20, 30, 60, 0.45); }
   color: var(--text);
 }
 
+.field input:hover, .field select:hover, .field textarea:hover { border-color: var(--border-control-hover); }
 .field input:focus, .field select:focus, .field textarea:focus {
   outline: 2px solid var(--primary);
   outline-offset: -1px;
@@ -2535,7 +2563,7 @@ dialog::backdrop { background: rgba(20, 30, 60, 0.45); }
 #share-url-input {
   width: 100%;
   padding: 8px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   border-radius: 6px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
@@ -2970,7 +2998,7 @@ dialog::backdrop { background: rgba(20, 30, 60, 0.45); }
   color: var(--text);
   border: 1px solid var(--border);
 }
-.btn-google:hover { background: var(--surface-alt); border-color: #c9d0de; }
+.btn-google:hover { background: var(--surface-alt); border-color: var(--border-control); }
 .btn-google svg { flex-shrink: 0; }
 
 .auth-note {
@@ -3269,7 +3297,7 @@ body.is-demo-mode .site-footer { display: none; }
 
 .row-filter-tab:hover {
   color: var(--text);
-  border-color: #c9d0de;
+  border-color: var(--border-control);
 }
 
 .row-filter-tab.is-active {
@@ -3302,7 +3330,7 @@ body.is-demo-mode .site-footer { display: none; }
 .row-search-input {
   width: 100%;
   padding: 8px 12px 8px 36px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   border-radius: 999px;
   background: var(--surface);
   color: var(--text);
@@ -3311,6 +3339,7 @@ body.is-demo-mode .site-footer { display: none; }
   min-height: 38px;
   transition: border-color 0.12s, box-shadow 0.12s;
 }
+.row-search-input:hover { border-color: var(--border-control-hover); }
 .row-search-input:focus {
   outline: none;
   border-color: var(--primary);
@@ -3760,33 +3789,38 @@ body.is-demo-mode .site-footer { display: none; }
     margin: 0 2px;
   }
   .mc-row-notes dd { color: var(--text-muted); font-size: 12px; }
+  /* v0.36.1: a grid, so every button is at least 44px tall and the row is
+   * always full. Six tracks: three buttons across take 2 each, two across take
+   * 3 each. A card holds 4 to 6 buttons and is always two rows:
+   *   4: Edit, Duplicate / Delete, Share
+   *   5: three / Delete, Share
+   *   6: Edit, Start or Finish, Duplicate / Delete, History, Share
+   * Delete sits bottom left, away from the edge a scrolling thumb rides. */
   .mc-actions {
-    display: flex;
-    justify-content: flex-end;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 8px;
     border-top: 1px solid var(--border);
     padding-top: 10px;
-    /* v0.15.5: allow wrapping. With 5+ buttons (Edit / Duplicate / Share /
-     * History / Delete, plus optional Finish for active rows), the row was
-     * overflowing at typical mobile widths. min-width 64px + the longest
-     * label "Duplicate" was forcing text to wrap inside each button,
-     * breaking text centering and stretching height. Wrapping the row
-     * itself keeps each button at its natural width. */
-    flex-wrap: wrap;
   }
   .mc-actions button {
-    padding: 7px 12px;
-    font-size: 13px;
+    grid-column: span 2;
+    min-height: 44px;
+    padding: 0 8px;
+    font-size: 14px;
+    line-height: 1.2;
+    white-space: nowrap;
     border: 1px solid var(--border);
     border-radius: 6px;
     background: transparent;
     cursor: pointer;
-    min-height: 36px;
-    /* v0.15.5: drop min-width and force single-line text so each button
-     * sizes to its label, centered cleanly. */
-    white-space: nowrap;
-    line-height: 1.2;
   }
+  .mc-actions button:first-child:nth-last-child(4),
+  .mc-actions button:first-child:nth-last-child(4) ~ button,
+  .mc-actions button:first-child:nth-last-child(5) ~ button:nth-child(n+4) {
+    grid-column: span 3;
+  }
+  .mc-actions .delete-btn { color: var(--danger); }
   .mc-actions button:hover { background: var(--surface-alt); }
   .mc-actions .delete-btn:hover {
     background: #fbeaea;
@@ -3816,7 +3850,7 @@ body.is-demo-mode .site-footer { display: none; }
   .mobile-sort {
     flex: 1;
     padding: 8px 10px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-control);
     border-radius: 6px;
     background: var(--surface);
     color: var(--text);
@@ -3824,6 +3858,7 @@ body.is-demo-mode .site-footer { display: none; }
     font-family: inherit;
     min-height: 38px;
   }
+  .mobile-sort:hover { border-color: var(--border-control-hover); }
   .mobile-sort:focus {
     outline: 2px solid var(--primary);
     outline-offset: -1px;
@@ -3912,7 +3947,7 @@ body.is-demo-mode .site-footer { display: none; }
 .settings-toggle-track {
   width: 36px;
   height: 20px;
-  background: var(--border);
+  background: var(--border-control);
   border-radius: 999px;
   position: relative;
   transition: background 0.15s ease;
@@ -3954,7 +3989,7 @@ body.is-demo-mode .site-footer { display: none; }
 }
 .settings-field input[type="email"] {
   padding: 8px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   border-radius: 6px;
   font-size: 14px;
   font-family: inherit;

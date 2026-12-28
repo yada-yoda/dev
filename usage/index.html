@@ -7,7 +7,7 @@
        below and env(safe-area-inset-*) padding in style.css - cover WITHOUT
        those insets is what puts the header under the status bar. -->
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="version" content="0.36.0">
+  <meta name="version" content="0.36.1">
   <!-- v0.17.7: hint that the app is light-themed so browsers don't
        transiently apply dark-mode form-control styling on load. -->
   <meta name="color-scheme" content="light">
@@ -40,7 +40,11 @@
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#2b5fd9">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <!-- v0.36.1: was black-translucent, which makes iOS draw the clock and
+       battery in white whatever is behind them, and this header is white.
+       Icons added while it was set can keep the old value, so style.css also
+       paints a blue strip behind the status bar for those. -->
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Usage Tracker">
   <!-- Open Graph + Twitter Cards. Renders branded previews in Slack, Discord,
        iMessage, Twitter/X, Facebook, LinkedIn, etc. when the URL is shared.
@@ -80,7 +84,7 @@
              new" changelog dialog. .has-unread class is toggled by JS to
              show a small primary-blue dot when there's a newer entry
              than the user has previously viewed. -->
-        <button type="button" class="version" id="version" title="What's new — click for the changelog">v0.36.0</button>
+        <button type="button" class="version" id="version" title="What's new — click for the changelog">v0.36.1</button>
       </div>
     </div>
     <nav class="toolbar" id="toolbar" hidden>
@@ -112,8 +116,8 @@
              also auto-shows once on a user's first sign-in. -->
         <button type="button" id="btn-help" class="btn btn-ghost btn-help-icon" title="Help &amp; about Usage Tracker" aria-label="Help and about">?</button>
         <!-- v0.23.0: PWA install button. Hidden by default; shown only
-             when the browser fires `beforeinstallprompt` AND the app
-             isn't already running standalone. Clicking calls the saved
+             on a phone or tablet (v0.36.1) when the browser fires
+             `beforeinstallprompt` AND the app isn't already running standalone. Clicking calls the saved
              prompt. iOS Safari users add-to-home via the share menu;
              this button never appears for them (Safari doesn't fire
              beforeinstallprompt). -->
@@ -932,8 +936,9 @@
            section always has an answer: a real install button where the
            browser supports one, and the exact manual steps where it does not.
            Body is rendered by renderInstallHelp() since it depends on the
-           browser and on whether the app is already installed. -->
-      <section class="settings-section">
+           browser and on whether the app is already installed.
+           v0.36.1: starts hidden and is shown on phones and tablets only. -->
+      <section class="settings-section" id="settings-install-section" hidden>
         <h3 class="settings-section-title">Add to home screen</h3>
         <p class="settings-section-lead">Open Usage Tracker like a normal app, straight from your phone's home screen. No app store, no download.</p>
         <div id="settings-install-body"></div>
