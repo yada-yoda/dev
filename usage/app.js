@@ -1,4 +1,5 @@
-/* Usage Tracker — v0.36.1
+/* Usage Tracker — v0.37.0
+ * v0.37.0: Finishing a product offers to start the next unopened one from inventory.
  * v0.36.1: Two open units running low remind again (undoes v0.27.8), readable iPhone status bar, home-screen help on phones and tablets only, darker control outlines, 44px card buttons.
  * v0.36.0: Per-product expected lifespan (`reminderDays`) replaces the learned type average, so a type with too little finished history can still warn.
  * v0.35.0: Save draft - a half-filled Add product form can be kept for later, in its own drafts store, never in `products`.
@@ -631,7 +632,7 @@ async function ensureChart() {
   return _chartLoadPromise;
 }
 
-const APP_VERSION = '0.36.1';
+const APP_VERSION = '0.37.0';
 
 const LEGACY_PRODUCTS_KEY = 'usage.products.v1';
 const LEGACY_TYPES_KEY = 'usage.customTypes.v1';
@@ -934,6 +935,13 @@ const DEMO_PRODUCTS = (() => {
 //   'fix'         → amber          (#d98f2b)
 // An entry can have multiple tags (e.g. ['new', 'improvement']).
 const CHANGELOG = [
+  {
+    version: '0.37.0',
+    date: '2026-12-30',
+    tags: ['new'],
+    title: 'Finish one, start the next',
+    body: 'When you mark a product finished and there is another one unopened in your inventory, the app now asks if you want to start it. It picks from the same pack first, then the same product, then anything else of the same type, oldest first. If there are different products to choose from, you can pick which one. The start date is filled in with the day you finished the last one, and you can change it. Choose Not now and nothing in your inventory changes.',
+  },
   {
     version: '0.36.1',
     date: '2026-12-28',
@@ -5937,17 +5945,22 @@ async function confirmFinish() {
   }
   const btn = document.getElementById('finish-confirm');
   if (btn) btn.disabled = true;
+  let finished = null;
   try {
     const updated = { ...p, endDate };
     await saveProduct(updated);
     toast(`"${p.productName || 'Product'}" marked finished.`);
     logActivity('edit', updated, 'finished via quick-finish');
     closeFinishDialog();
+    finished = updated;
   } catch {
     // toast already shown by saveProduct
   } finally {
     if (btn) btn.disabled = false;
   }
+  // v0.37.0: only after a successful save, so a failed Finish never leads to
+  // opening a new one.
+  if (finished) offerNextFromInventory(finished);
 }
 
 /* ---------- v0.20.1 quick Start (inventory → active) ---------- */
@@ -5959,6 +5972,27 @@ async function confirmFinish() {
 // dialog just to set one date.
 
 let pendingStartId = null;
+let startIsNextOffer = false; // v0.37.0: the dialog was opened by Finish
+let startGuardTimer = 0;
+const START_GUARD_MS = 600;
+
+// v0.37.0: point the dialog at one unit. Keeps a date the user already typed
+// when they switch products, moving it only if that unit was bought later.
+function setStartTarget(p, date) {
+  pendingStartId = p.id;
+  const dateInput = document.getElementById('start-date');
+  // Can't start using something before you bought it, or in the future.
+  dateInput.min = p.purchaseDate || '';
+  dateInput.max = todayLocalISODate();
+  dateInput.value = p.purchaseDate && date < p.purchaseDate ? p.purchaseDate : date;
+}
+
+function setStartDialogText({ title, lead, cancel, confirm }) {
+  document.getElementById('start-title').textContent = title;
+  document.getElementById('start-lead').textContent = lead;
+  document.getElementById('start-cancel').textContent = cancel;
+  document.getElementById('start-confirm').textContent = confirm;
+}
 
 function openStartDialog(productId) {
   const p = products.find(x => x.id === productId);
@@ -5969,20 +6003,100 @@ function openStartDialog(productId) {
     openEditDialog(productId);
     return;
   }
-  pendingStartId = productId;
   const dlg = document.getElementById('start-dialog');
-  const lead = document.getElementById('start-lead');
   const dateInput = document.getElementById('start-date');
-  if (!dlg || !lead || !dateInput) return;
-  lead.textContent = `When did you start using "${p.productName || 'this product'}"?`;
-  dateInput.value = todayLocalISODate();
-  // Can't start using something before you bought it.
-  dateInput.min = p.purchaseDate || '';
-  // Can't start in the future.
-  dateInput.max = todayLocalISODate();
+  if (!dlg || !dateInput) return;
+  // v0.37.0: the dialog is shared with the offer after Finish, so put back
+  // everything that mode changes.
+  startIsNextOffer = false;
+  clearTimeout(startGuardTimer);
+  document.getElementById('start-confirm').disabled = false;
+  document.getElementById('start-pick-field').hidden = true;
+  setStartDialogText({
+    title: 'Start product',
+    lead: `When did you start using "${p.productName || 'this product'}"?`,
+    cancel: 'Cancel',
+    confirm: 'Mark started'
+  });
+  setStartTarget(p, todayLocalISODate());
   if (!dlg.open) dlg.showModal();
   // Focus so the user can immediately tap to change or hit Enter to confirm.
   requestAnimationFrame(() => { try { dateInput.focus(); } catch {} });
+}
+
+// v0.37.0: unopened units that could follow a product that was just finished,
+// best match first: same pack, then the same product, then anything else of the
+// same type. Identical units become one entry with a count, and the unit handed
+// out is the lowest pack number, then the oldest purchase.
+function nextFromInventory(done) {
+  const text = v => String(v ?? '').trim().toLowerCase();
+  const digits = v => String(v ?? '').replace(/\D/g, '').replace(/^0+/, '');
+  const same = (a, b) => !!a && a === b;
+  const rank = p => {
+    if (same(done.bundleId, p.bundleId)) return 0;
+    if (same(digits(done.upc), digits(p.upc)) || same(text(done.asin), text(p.asin))
+      || same(text(done.productName), text(p.productName))) return 1;
+    return same(text(done.productType), text(p.productType)) ? 2 : null;
+  };
+  const units = products
+    .filter(p => p.id !== done.id && isInventory(p))
+    .map(p => ({ p, rank: rank(p) }))
+    .filter(u => u.rank !== null);
+  const position = p => Number(p.bundlePosition) || Infinity;
+  const oldest = (a, b) => (a || '9999').localeCompare(b || '9999');
+  units.sort((a, b) => a.rank - b.rank
+    || (a.rank === 0 ? position(a.p) - position(b.p) || 0 : 0)
+    || oldest(a.p.purchaseDate, b.p.purchaseDate)
+    || position(a.p) - position(b.p) || 0);
+  const groups = new Map();
+  for (const { p, rank } of units) {
+    const key = digits(p.upc) || text(p.asin) || [p.productName, p.size, p.unit].map(text).join('|');
+    if (groups.has(key)) groups.get(key).count += 1;
+    else groups.set(key, { id: p.id, name: p.productName || 'Unnamed product', rank, count: 1 });
+  }
+  return [...groups.values()];
+}
+
+function offerNextFromInventory(done) {
+  const groups = nextFromInventory(done);
+  const dlg = document.getElementById('start-dialog');
+  if (!groups.length || !dlg || dlg.open) return;
+  const best = groups[0];
+  const total = groups.reduce((n, g) => n + g.count, 0);
+  const name = done.productName || 'this product';
+  const type = done.productType ? ` ${done.productType}` : '';
+  let lead;
+  if (groups.length > 1) lead = `You finished ${name}. ${total} unopened${type} products are in inventory. Pick one to start.`;
+  else if (best.rank === 2) lead = `You finished ${name}. None of the same is left, but ${best.name} is unopened under${type}. Start it now?`;
+  else if (best.count > 1) lead = `You finished ${name}. ${best.count} more are unopened in inventory. Start one now?`;
+  else lead = `You finished ${name}. 1 more is unopened in inventory. Start it now?`;
+  setStartDialogText({ title: 'Start the next one?', lead, cancel: 'Not now', confirm: 'Start it' });
+
+  const pick = document.getElementById('start-pick');
+  pick.innerHTML = groups.map(g => `<option value="${escapeHtml(g.id)}">${escapeHtml(`${g.name} (${g.count} unopened)`)}</option>`).join('');
+  pick.value = best.id;
+  document.getElementById('start-pick-field').hidden = groups.length < 2;
+  setStartTarget(products.find(p => p.id === best.id), done.endDate);
+  startIsNextOffer = true;
+
+  // This dialog opens where the Finish one just was, so the second half of a
+  // double-click (or a second Enter) would land on "Start it". Hold the button
+  // briefly, then focus it. Focus never goes to the date or the dropdown, which
+  // would pop a picker open on a phone.
+  const btn = document.getElementById('start-confirm');
+  btn.disabled = true;
+  dlg.showModal();
+  dlg.focus();
+  clearTimeout(startGuardTimer);
+  startGuardTimer = setTimeout(() => {
+    btn.disabled = false;
+    if (dlg.open && document.activeElement === dlg) btn.focus();
+  }, START_GUARD_MS);
+}
+
+function changeStartPick() {
+  const p = products.find(x => x.id === document.getElementById('start-pick').value);
+  if (p) setStartTarget(p, document.getElementById('start-date').value || todayLocalISODate());
 }
 
 function closeStartDialog() {
@@ -5993,7 +6107,7 @@ function closeStartDialog() {
 
 async function confirmStart() {
   const id = pendingStartId;
-  if (!id) return;
+  if (!id || document.getElementById('start-confirm')?.disabled) return;
   const p = products.find(x => x.id === id);
   if (!p) { closeStartDialog(); return; }
   const dateInput = document.getElementById('start-date');
@@ -6011,8 +6125,10 @@ async function confirmStart() {
   try {
     const updated = { ...p, startDate };
     await saveProduct(updated);
-    toast(`"${p.productName || 'Product'}" marked active.`);
-    logActivity('edit', updated, 'started via quick-start');
+    toast(startIsNextOffer
+      ? `Started ${p.productName || 'the next one'}.`
+      : `"${p.productName || 'Product'}" marked active.`);
+    logActivity('edit', updated, startIsNextOffer ? 'started after finishing the last one' : 'started via quick-start');
     closeStartDialog();
   } catch {
     // toast already shown by saveProduct
@@ -8624,6 +8740,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('start-close')?.addEventListener('click', closeStartDialog);
   document.getElementById('start-cancel')?.addEventListener('click', closeStartDialog);
   document.getElementById('start-confirm')?.addEventListener('click', confirmStart);
+  document.getElementById('start-pick')?.addEventListener('change', changeStartPick); // v0.37.0
   document.getElementById('start-date')?.addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); confirmStart(); }
   });

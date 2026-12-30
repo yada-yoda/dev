@@ -7,7 +7,7 @@
        below and env(safe-area-inset-*) padding in style.css - cover WITHOUT
        those insets is what puts the header under the status bar. -->
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="version" content="0.36.1">
+  <meta name="version" content="0.37.0">
   <!-- v0.17.7: hint that the app is light-themed so browsers don't
        transiently apply dark-mode form-control styling on load. -->
   <meta name="color-scheme" content="light">
@@ -84,7 +84,7 @@
              new" changelog dialog. .has-unread class is toggled by JS to
              show a small primary-blue dot when there's a newer entry
              than the user has previously viewed. -->
-        <button type="button" class="version" id="version" title="What's new — click for the changelog">v0.36.1</button>
+        <button type="button" class="version" id="version" title="What's new — click for the changelog">v0.37.0</button>
       </div>
     </div>
     <nav class="toolbar" id="toolbar" hidden>
@@ -791,14 +791,21 @@
   <!-- v0.20.1: Start dialog — mirror of the Finish dialog, but for the
        inventory → active transition. Same compact "one date + confirm"
        pattern. Sets startDate on the product, flipping it from inventory
-       to active. -->
-  <dialog id="start-dialog" class="start-dialog">
+       to active.
+       v0.37.0: also opened after Finish to offer the next unopened one. Text
+       and the "Which one" list are set in app.js each time it opens. tabindex
+       lets the dialog itself take focus while "Start it" is briefly held. -->
+  <dialog id="start-dialog" class="start-dialog" tabindex="-1">
     <header class="dialog-header">
-      <h2>Start product</h2>
+      <h2 id="start-title">Start product</h2>
       <button type="button" class="icon-btn" id="start-close" aria-label="Close">&times;</button>
     </header>
     <div class="start-body">
       <p class="start-lead" id="start-lead">When did you start using this?</p>
+      <label class="field" id="start-pick-field" hidden>
+        <span>Which one</span>
+        <select id="start-pick"></select>
+      </label>
       <label class="field">
         <span>Start date</span>
         <input type="date" id="start-date" required>
@@ -1012,7 +1019,7 @@
         <ol>
           <li><strong>Add a product.</strong> Tap <strong>+ Add product</strong> in the top toolbar. Scan the UPC with your camera or type it in — brand name, product image, and product type all auto-fill from the UPC database.</li>
           <li><strong>Track when you start using it.</strong> Either set a Start date when you add it, or leave it as Inventory and tap <strong>Start</strong> on the row later (one-tap, today's date pre-filled).</li>
-          <li><strong>Mark it finished when it runs out.</strong> Tap <strong>Finish</strong> on the active row. After a few finished products in a category, the app learns the average lifespan and starts surfacing reorder reminders for actives approaching that average.</li>
+          <li><strong>Mark it finished when it runs out.</strong> Tap <strong>Finish</strong> on the active row. If another one is unopened in your inventory, the app offers to start it. After a few finished products in a category, the app learns the average lifespan and starts surfacing reorder reminders for actives approaching that average.</li>
         </ol>
       </section>
 

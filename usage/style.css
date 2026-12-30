@@ -1645,6 +1645,14 @@ button.stat.is-selected:hover {
   line-height: 1.45;
 }
 .start-body .field { gap: 4px; }
+/* v0.37.0: long product names truncate inside the list instead of widening the
+ * dialog, and both controls are comfortable to tap. */
+.start-body .field input, .start-body .field select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
+.start-dialog:focus { outline: none; }
 
 /* v0.20.1: Start button on mobile gets primary blue (the brand color
  * for "begin tracking") to differentiate from Finish's success green
