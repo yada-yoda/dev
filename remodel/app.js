@@ -8,13 +8,13 @@
 
 // The ?v on these imports must match the one in index.html: it is what stops a
 // browser pairing a fresh app.js with a cached store.js after a deploy.
-import { CONFIGURED, onAuth, signIn, signOutNow, currentUser } from "./firebase-config.js?v=0.8.2";
-import * as store from "./store.js?v=0.8.2";
-import * as media from "./media.js?v=0.8.2";
-import * as importer from "./importer.js?v=0.8.2";
-import { viewInspirations } from "./inspirations.js?v=0.8.2";
+import { CONFIGURED, onAuth, signIn, signOutNow, currentUser } from "./firebase-config.js?v=0.8.3";
+import * as store from "./store.js?v=0.8.3";
+import * as media from "./media.js?v=0.8.3";
+import * as importer from "./importer.js?v=0.8.3";
+import { viewInspirations } from "./inspirations.js?v=0.8.3";
 
-export const VERSION = "0.8.2";
+export const VERSION = "0.8.3";
 
 // ---------- tiny DOM helpers ----------
 const $ = (sel) => document.querySelector(sel);
@@ -1356,13 +1356,16 @@ async function viewPhotos(host) {
   });
 }
 
+// Every tile gets exactly one line of text, so rows stay level whether or not a
+// photo has a caption. Without one it shows the room, then the date.
 function photoTileHtml(item) {
+  const line = item.caption || roomName(item.roomId) || fmtDate(item.takenAt || item.createdAt);
   return `
-    <button class="tile" data-photo="${esc(item.id)}" type="button"
-            aria-label="${esc(item.caption || store.mediaCategoryLabel(item.category))}">
+    <button class="tile" data-photo="${esc(item.id)}" type="button" title="${esc(line)}"
+            aria-label="${esc(`${store.mediaCategoryLabel(item.category)}: ${line}`)}">
       <span class="tile-img" data-thumb="${esc(item.id)}"></span>
       <span class="tile-cat">${esc(store.mediaCategoryLabel(item.category))}</span>
-      ${item.caption ? `<span class="tile-cap wrap-any">${esc(item.caption)}</span>` : ""}
+      <span class="tile-cap${item.caption ? "" : " is-auto"}">${esc(line)}</span>
     </button>`;
 }
 
@@ -2019,7 +2022,7 @@ async function viewBudget(host) {
     return;
   }
 
-  // Projects deleted before v0.8.2 left their budget behind and their money
+  // Projects deleted before v0.8.3 left their budget behind and their money
   // entries pointing at nothing. Neither may count toward a project any more.
   const known = new Set(state.projects.map((p) => p.id));
   budgets = Object.fromEntries(Object.entries(budgets).filter(([id]) => known.has(id)));

@@ -7,7 +7,7 @@ A static single-page app with no build step and no server of its own. Data
 lives in Firebase (free Spark plan), and every access decision is enforced by
 Firestore security rules rather than by the interface.
 
-**Status: v0.8.2 — Milestone 4 in progress, plus Inspirations and contractor links.** Sign-in, workspaces,
+**Status: v0.8.3 — Milestone 4 in progress, plus Inspirations and contractor links.** Sign-in, workspaces,
 roles, invitations, rooms, projects with phases and tasks, and now photos and
 an idea library. Budgets, the product registry and contractor sharing arrive
 in later milestones (see the roadmap below).
@@ -232,6 +232,15 @@ deleting a workspace. Rules changes ship with their tests in the same commit.
 - Confirm a phone-width window has no horizontal scrollbar on any page.
 
 ## Changelog
+
+### 0.8.3
+
+Photos now line up. A caption used to make its tile taller, which stretched the
+rest of the row and left grey bands around photos that had none.
+
+Every tile is the same size now, with one line of text under the picture. Long
+captions are cut short there and shown in full when you open the photo. A photo
+without a caption shows its room instead, or its date.
 
 ### 0.8.2
 

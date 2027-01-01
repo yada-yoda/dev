@@ -537,7 +537,8 @@ select.needs-choice {
 }
 .tile {
   position: relative;
-  display: block;
+  /* A stretched button centers its content, which left bands around the photo. */
+  display: flex; flex-direction: column; justify-content: flex-start;
   width: 100%;
   padding: 0;
   border: 1px solid var(--border);
@@ -552,6 +553,7 @@ select.needs-choice {
 .tile:hover { border-color: var(--ink); }
 .tile-img {
   display: block;
+  flex: none;
   width: 100%;
   aspect-ratio: 4 / 3;
   background-color: var(--panel);
@@ -568,7 +570,13 @@ select.needs-choice {
   background: rgba(20, 23, 27, .72); color: #fff;
   padding: 2px 7px; border-radius: 999px;
 }
-.tile-cap { display: block; padding: 8px 10px; font-size: 12.5px; }
+.tile-cap {
+  display: block; width: 100%; padding: 8px 10px;
+  font-size: 12.5px; line-height: 1.4;
+  background: var(--bg);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tile-cap.is-auto { color: var(--muted); }
 
 .compare {
   display: grid;
